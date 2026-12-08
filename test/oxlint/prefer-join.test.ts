@@ -255,6 +255,16 @@ tester.run("prefer-join", rule("prefer-join"), {
       `,
     },
     {
+      name: "the same position in another array used as a value, not as a row",
+      code: `
+        const sums = left.map((x, i) => x + right[i]);
+        const shifted = rows.map((row, i) => others[i + 1]?.name);
+        const labelled = rows.map((row, i) => ({ row, label: LABELS[i].text }));
+        const own = rows.map((row, i) => row.cells[i].value);
+        const LABELS = [{ text: "a" }, { text: "b" }];
+      `,
+    },
+    {
       name: "an existence check outside a filter",
       code: `
         const marked = users.map((user) => ({
@@ -466,8 +476,58 @@ tester.run("prefer-join", rule("prefer-join"), {
         const prices = rows.map((row) => priceOf[\`\${row.sku}:\${row.region}\`]);
       `,
       errors: [
-        { messageId: "compositeKey", data: { index: "clubs", outer: "rows" } },
-        { messageId: "compositeKey", data: { index: "priceOf", outer: "rows" } },
+        {
+          messageId: "compositeKey",
+          data: { index: "clubs", outer: "rows", operator: "joinMany" },
+        },
+        {
+          messageId: "compositeKey",
+          data: { index: "priceOf", outer: "rows", operator: "leftJoin" },
+        },
+      ],
+    },
+    {
+      name: "an index read as an array attaches children: joinMany, whatever built it",
+      code: `
+        const byCustomer = loadIndex(orders);
+        const nested = customers.map((customer) => ({
+          ...customer,
+          totals: (byCustomer.get(customer.id) ?? []).map((order) => order.total),
+        }));
+        const byRun = new Map<string, Case[]>(entriesOf(cases));
+        const counts = runs.map((run) => byRun.get(run.id)?.length ?? 0);
+      `,
+      errors: [index("byRun", "runs", "joinMany")],
+    },
+    {
+      name: "several indexes read in one pass are reported once, naming them all",
+      code: `
+        const clubs = new Map(clubRows.map((row) => [row.caseId, row]));
+        const notes = new Map(noteRows.map((row) => [row.caseId, row]));
+        const cases = rows.map((row) => ({
+          ...row,
+          club: clubs.get(row.caseId),
+          note: notes.get(row.caseId),
+          again: clubs.get(row.caseId),
+        }));
+      `,
+      errors: [{ messageId: "indexes", data: { indexes: "`clubs`, `notes`", outer: "rows" } }],
+    },
+    {
+      name: "a row of another collection at the same position: a zip",
+      code: `
+        const first = verdicts(before);
+        verdicts(after).forEach((row, index) => {
+          tally[first[index]!.verdict][row.verdict] += 1;
+        });
+        const pairs = answers.map((answer, i) => ({ answer, reading: readings[i].text }));
+      `,
+      errors: [
+        {
+          messageId: "position",
+          data: { other: "first", outer: "verdicts(after)", operator: "zipUnsafe" },
+        },
+        { messageId: "position", data: { other: "readings", outer: "answers", operator: "zip" } },
       ],
     },
     {

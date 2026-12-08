@@ -418,3 +418,14 @@ export function isFixedList(source: Node, context: Context): boolean {
   const variable = resolve(list, context);
   return variable !== null && isConstant(variable);
 }
+
+/**
+ * Whether a key is glued from two or more values into a string: `${a}:${b}`, or
+ * `[a, b].join(separator)`. An array key would keep the values and their types.
+ */
+export function isGluedKey(key: Node): boolean {
+  if (key.type === "TemplateLiteral") return key.expressions.length >= 2;
+  const call = methodCall(key);
+  if (call?.method !== "join" || call.object.type !== "ArrayExpression") return false;
+  return call.object.elements.length >= 2;
+}

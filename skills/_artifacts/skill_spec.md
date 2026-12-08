@@ -387,3 +387,36 @@ install` gates edits on the skill catalog.
   one in a test, for `overrides`; three asserted or first-match searches; a layout algorithm for
   `prefer-agg`; two vector or pre-seeded totals for `prefer-group-by`.
 - **Remaining work:** none recorded.
+
+### Batch 12, 2026-12-08: the rewrites the rules missed, release 0.2.2
+
+- **Scope assessed:** the places where rewriting gave the consumer most, which 0.2.1 did not report
+  or reported with the wrong advice, found by running it over the consumer's code before the
+  rewrite.
+- **Library changes that touch guidance:**
+  - `prefer-group-by` reports rows collected, or a state fetched or created, per key glued into a
+    string (`${a}\0${b}` or `[a, b].join(…)`), message `compositeKey`; a glued key written without
+    reading the entry, an index being built, is left to the reads.
+  - `prefer-join` reports a row of another array read at the position of the row of a pass,
+    `others[index].name`, for `zip`, or `zipUnsafe` under `!`; a value read so, an offset position,
+    a fixed list and the row's own collection are left alone. A read used as an array (`?? []`,
+    `.map`, `.length`) advises `joinMany`. Several indexes read in one pass give one report naming
+    them all (`indexes`).
+  - `prefer-window` reports, inside a pass over groups, a `filter` on the greatest or least value
+    of the same collection (`best`, for `rank`) and the first row of a sort of the row's own
+    collection (`sorted`, for `first(desc(…))` or `distinct`). Over one collection outside a pass
+    both stay plain JavaScript.
+  - The glued-key check moved to `ast.ts`, shared by `prefer-join` and `prefer-group-by`.
+- **Decisions:**
+  - A `let` carrying a value from row to row is not reported: it is most often plain loop state;
+    `lint.md` points to `lastValue` for the case it carries the last present value.
+  - The README and `lint.md` show `overrides` that turn the rules off for tests and rendering
+    paths, and warn against leaving test files out of a lint that also type-checks.
+  - A patch release, 0.2.2.
+- **Checks:** 10 new rule tests, `valid` and `invalid` for each item, and the existing ones as
+  guards. The built plugin over the consumer, its test files left out as its own `overrides` do:
+  on its committed code 45 reports with 0.2.1, 49 now, 8 new (the glued keys of
+  `psychosophy-answers.ts` and `store.ts`, `first[index]`, a top-per-group `filter`, a sort to pick
+  a group's first row, `questionBodies[index]` in a render path) and 4 merged into the one report
+  of their pass; on its working tree 0 before and 3 now.
+- **Remaining work:** none recorded.

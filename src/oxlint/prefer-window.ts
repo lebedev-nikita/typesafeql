@@ -1,13 +1,19 @@
 import type { ESTree, Rule } from "@oxlint/plugins";
 
+import type { Context } from "@oxlint/plugins";
+
 import {
   inBrowserPage,
+  isFunction,
   isNamed,
   iterationOf,
+  mentions,
+  methodCall,
   resolve,
   show,
   unwrap,
   type Iteration,
+  type MethodCall,
   type Node,
 } from "./ast.ts";
 
@@ -30,6 +36,8 @@ function neighbourOf(property: Node): Neighbour | null {
 
 const EQUALITY = new Set(["===", "!==", "==", "!="]);
 
+const EQUALS = new Set(["===", "=="]);
+
 /** The expression `node` is the value of, above optional chains, non-null assertions and casts. */
 function above(node: Node): Node {
   let outer = node;
@@ -49,6 +57,65 @@ function columnOf(row: Node): ESTree.MemberExpression | null {
 const nameOf = (member: ESTree.MemberExpression): string =>
   member.property.type === "Identifier" ? member.property.name : "";
 
+/** The argument of `Math.max(…)` or `Math.min(…)`, when it is one spread collection. */
+function spreadInExtreme(node: Node): Node | null {
+  const call = methodCall(node);
+  if (!call || !isNamed(call.object, "Math")) return null;
+  if (call.method !== "max" && call.method !== "min") return null;
+  const [spread, ...rest] = call.args;
+  return spread?.type === "SpreadElement" && rest.length === 0 ? spread.argument : null;
+}
+
+/** The collection `Math.max(...rows.map(…))` or `Math.min(…)` takes its extreme over. */
+function extremeOver(node: Node): Node | null {
+  const spread = spreadInExtreme(node);
+  const mapped = spread && methodCall(spread);
+  return mapped?.method === "map" ? mapped.object : null;
+}
+
+/** The collection an extreme is taken over: in place, or in the variable that holds it. */
+function extremeOf(node: Node, context: Context): Node | null {
+  const direct = extremeOver(unwrap(node));
+  if (direct) return direct;
+  const declarator = resolve(unwrap(node), context)?.defs[0]?.node;
+  return declarator?.type === "VariableDeclarator" && declarator.init
+    ? extremeOver(unwrap(declarator.init))
+    : null;
+}
+
+/** The collection a copy is made of, `[...rows]`, or the expression itself when it is no copy. */
+function copiedFrom(collection: Node): Node | null {
+  if (collection.type !== "ArrayExpression") return collection;
+  const [only, ...rest] = collection.elements;
+  return only?.type === "SpreadElement" && rest.length === 0 ? only.argument : null;
+}
+
+/** Whether a member is read at the literal position 0, `rows[0]`. */
+const atStart = (node: ESTree.MemberExpression): boolean => {
+  const index = unwrap(node.property);
+  return node.computed && index.type === "Literal" && index.value === 0;
+};
+
+/** The collection a sort picks its first row from, `[...rows].sort(…)[0]`, without the copy. */
+function sortedFirst(node: ESTree.MemberExpression): Node | null {
+  const call = atStart(node) ? methodCall(node.object) : null;
+  if (call?.method !== "sort" && call?.method !== "toSorted") return null;
+  return copiedFrom(call.object);
+}
+
+/** The equality a predicate returns as its expression body, `(row) => row.score === max`. */
+function equalityIn(
+  predicate: Node | undefined,
+): { readonly left: Node; readonly right: Node } | null {
+  if (!predicate || !isFunction(predicate)) return null;
+  const { body } = predicate;
+  if (!body || body.type === "BlockStatement") return null;
+  const comparison = unwrap(body);
+  return comparison.type === "BinaryExpression" && EQUALS.has(comparison.operator)
+    ? { left: comparison.left, right: comparison.right }
+    : null;
+}
+
 /** A neighbour read in a pass: the access by position and which way it looks. */
 type Read = { readonly node: Node; readonly fn: "lag" | "lead"; readonly pass: Iteration };
 
@@ -63,10 +130,13 @@ export const preferWindow: Rule = {
     type: "suggestion",
     docs: {
       description:
-        "Prefer typesafeql window functions over reading the previous or next row of a group by position",
+        "Prefer typesafeql window functions over reading the previous or next row of a group by position, or picking the best rows of each group by hand",
     },
     schema: [],
     messages: {
+      best: "`{{rows}}.filter()` keeps the rows of `{{rows}}` with the greatest or least value, for every row of `{{outer}}`: the best rows of each group, ties included. Use typesafeql: `window({ partitionBy: …, orderBy: desc(…) }, { place: rank() })`, then `where((row) => row.place === 1)`; without ties, `orderBy(desc(…)).distinct(…)`.",
+      sorted:
+        "This sorts `{{rows}}` to pick its first row, for every row of `{{outer}}`: the best row of each group. Use typesafeql: `first(desc(…))` inside `agg`, or `orderBy(desc(…)).distinct(…)`.",
       neighbour:
         "This reads the {{which}} row of `{{rows}}` within a group of equal `{{key}}`. Use typesafeql: `from({{rows}}).window({ partitionBy: (row) => row.{{key}} }, { {{which}}: {{fn}}((row) => …) })`.",
     },
@@ -132,8 +202,44 @@ export const preferWindow: Rule = {
       });
     }
 
+    /**
+     * Reports the best rows of each group picked by hand inside a pass over the groups: a filter on
+     * the greatest value of the same collection, or the first row of a sort of the row's own
+     * collection. Over one collection outside any pass, both are plain JavaScript.
+     */
+    function best(node: ESTree.CallExpression): void {
+      const call = methodCall(node);
+      const over = call && extremeFiltered(call);
+      const pass = over && iterationOf(node, context);
+      if (!call || !over || !pass || inBrowserPage(node)) return;
+      const rows = show(call.object, context);
+      if (show(over, context) !== rows) return;
+      context.report({
+        node,
+        messageId: "best",
+        data: { rows, outer: show(pass.source, context) },
+      });
+    }
+
+    /** The collection whose extreme a `filter` compares its rows with, `max` in `x === max`. */
+    function extremeFiltered(call: MethodCall): Node | null {
+      const comparison = call.method === "filter" ? equalityIn(call.args[0]) : null;
+      if (!comparison) return null;
+      return extremeOf(comparison.left, context) ?? extremeOf(comparison.right, context);
+    }
+
+    function sorted(node: ESTree.MemberExpression): void {
+      const collection = sortedFirst(node);
+      const pass = collection && iterationOf(node, context);
+      if (!collection || !pass || !mentions(collection, pass.rows) || inBrowserPage(node)) return;
+      const data = { rows: show(collection, context), outer: show(pass.source, context) };
+      context.report({ node, messageId: "sorted", data });
+    }
+
     return {
+      CallExpression: best,
       MemberExpression(node) {
+        sorted(node);
         const found = node.computed ? neighbourOf(node.property) : null;
         const pass = found && passAt(node, found.position);
         if (!found || !pass || !isWhole(unwrap(node.object), pass) || inBrowserPage(node)) return;

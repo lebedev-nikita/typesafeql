@@ -5,6 +5,15 @@ const accumulate = (rows: string) => ({ messageId: "accumulate", data: { rows } 
 tester.run("prefer-group-by", rule("prefer-group-by"), {
   valid: [
     {
+      name: "an index built under a glued key without reading its entries, and a key of one value",
+      code: `
+        const byCase = new Map<string, Run>();
+        for (const run of runs) byCase.set(\`\${run.id}:\${run.caseId}\`, run);
+        const byId = new Map<string, Row[]>();
+        for (const row of rows) byId.set(\`\${row.id}\`, [...(byId.get(\`\${row.id}\`) ?? []), row]);
+      `,
+    },
+    {
       name: "records added column by column over a fixed list of columns",
       code: `
         const columns = [{ key: "low" }, { key: "high" }] as const;
@@ -99,6 +108,25 @@ tester.run("prefer-group-by", rule("prefer-group-by"), {
     },
   ],
   invalid: [
+    {
+      name: "rows collected, or a state kept, per key glued into a string",
+      code: `
+        const functions = new Map<string, Answer[]>();
+        for (const answer of read) {
+          const key = \`\${answer.dossier}\\0\${answer.function}\`;
+          functions.set(key, [...(functions.get(key) ?? []), answer]);
+        }
+        for (const sign of signs) {
+          const key = [sign.value, sign.name].join("\\0");
+          const named = names.get(key) ?? tally(sign.value);
+          names.set(key, named);
+        }
+      `,
+      errors: [
+        { messageId: "compositeKey", data: { collection: "functions", rows: "read" } },
+        { messageId: "compositeKey", data: { collection: "names", rows: "signs" } },
+      ],
+    },
     {
       name: "a Map of counters updated for every row",
       code: `

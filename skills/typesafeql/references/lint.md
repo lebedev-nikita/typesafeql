@@ -9,22 +9,30 @@ oxlint and `typesafeql/prefer-join` in ESLint.
 Rewrite the reported code as a query; the rule tells which operator, the message names the
 collections:
 
-| Rule and message                                        | Rewrite with                                                                              | Read                        |
-| ------------------------------------------------------- | ----------------------------------------------------------------------------------------- | --------------------------- |
-| `prefer-join`: "a join written as a nested scan"        | the operator in the message: `leftJoin` for `find`, `joinMany` for `filter`               | [joins](joins.md)           |
-| `prefer-join`: "an index built to look rows up"         | a join on the collection the index was built from; delete the index                       | [joins](joins.md)           |
-| `prefer-join`: "a key glued into a string"              | a join with an array key, `(row) => [row.a, row.b]`                                       | [joins](joins.md)           |
-| `prefer-join`: "a join written as nested loops"         | `join`, or `leftJoin` or `joinMany` to keep rows without a match                          | [joins](joins.md)           |
-| `prefer-join`: "asserts that every row … has its match" | `joinOneUnsafe`, which throws like the `!` or `throw` it replaces; never `join`           | [joins](joins.md)           |
-| `prefer-group-by`: "keeps totals per key by hand"       | `groupBy(…).agg({ … })`, or `agg(byKey(…))` or `agg(recordUnsafe(…))` for a Map or object | [aggregates](aggregates.md) |
-| `prefer-agg`: "separate passes compute totals"          | one `from(rows).agg({ … })` with an aggregate per total                                   | [aggregates](aggregates.md) |
-| `prefer-window`: "within a group of equal …"            | `window` with `partitionBy` on that column and `lag` or `lead`                            | [windows](windows.md)       |
+| Rule and message                                         | Rewrite with                                                                                                | Read                        |
+| -------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- | --------------------------- |
+| `prefer-join`: "a join written as a nested scan"         | the operator in the message: `leftJoin` for `find`, `joinMany` for `filter`                                 | [joins](joins.md)           |
+| `prefer-join`: "an index built to look rows up"          | a join on the collection the index was built from; delete the index                                         | [joins](joins.md)           |
+| `prefer-join`: "a key glued into a string"               | a join with an array key, `(row) => [row.a, row.b]`                                                         | [joins](joins.md)           |
+| `prefer-join`: "indexes read for every row"              | one join per index named, on the collection each was built from                                             | [joins](joins.md)           |
+| `prefer-join`: "a join on the position"                  | `zip`, or `zipUnsafe` where the code asserted the row with `!`                                              | [joins](joins.md)           |
+| `prefer-join`: "a join written as nested loops"          | `join`, or `leftJoin` or `joinMany` to keep rows without a match                                            | [joins](joins.md)           |
+| `prefer-join`: "asserts that every row … has its match"  | `joinOneUnsafe`, which throws like the `!` or `throw` it replaces; never `join`                             | [joins](joins.md)           |
+| `prefer-group-by`: "keeps totals per key by hand"        | `groupBy(…).agg({ … })`, or `agg(byKey(…))` or `agg(recordUnsafe(…))` for a Map or object                   | [aggregates](aggregates.md) |
+| `prefer-group-by`: "keyed by values glued into a string" | `groupBy` on those values with `array()` for the rows, or `byKey` with an array key                         | [aggregates](aggregates.md) |
+| `prefer-agg`: "separate passes compute totals"           | one `from(rows).agg({ … })` with an aggregate per total                                                     | [aggregates](aggregates.md) |
+| `prefer-window`: "within a group of equal …"             | `window` with `partitionBy` on that column and `lag` or `lead`                                              | [windows](windows.md)       |
+| `prefer-window`: "the best rows of each group"           | `window` with `rank()`, then `where((row) => row.place === 1)`; `orderBy(desc(…)).distinct(…)` without ties | [windows](windows.md)       |
+| `prefer-window`: "sorts … to pick its first row"         | `first(desc(…))` inside `agg`, or `orderBy(desc(…)).distinct(…)`                                            | [aggregates](aggregates.md) |
 
 The rules see the shape of the code, not its types or its purpose, so check the report against the
 fit test of the skill before rewriting; expect about one report in five to stay as it is.
 `prefer-join` reports a search only when it matches on a key, and leaves alone a search on
 ranges or membership, a split over a list of keys, and a miss that throws the author's own error.
-Before keeping a `// oxlint-disable-next-line` comment after upgrading the plugin, run
+No rule reports a `let` that carries a value from row to row, which most often is plain loop
+state; where it carries the last value present forward, `lastValue` in a window states it (read
+[windows](windows.md)). Before keeping a `// oxlint-disable-next-line` comment after upgrading the
+plugin, run
 `oxlint --report-unused-disable-directives`: a newer version may no longer report the line.
 Keep the code and silence the rule on that line, with the reason, when it is a hot loop over large
 data, a render or layout path, a test that must fail on a missing row, or an algorithm that only
@@ -66,19 +74,31 @@ Vite+ `vite.config.ts`):
 ```
 
 Keep the rules at `warn`: set to `error`, every report the fit test rejects becomes a disable
-comment. Turn them off with `overrides` for directories the library does not suit as a whole, such
-as tests that assert row by row and rendering hot paths:
+comment. Turn them off with `overrides` for code the library does not suit as a whole: tests, which
+look rows up one at a time to check each and fail on a missing one, and rendering hot paths:
 
 ```json
 {
   "overrides": [
     {
-      "files": ["**/*.test.ts", "src/components/**"],
-      "rules": { "typesafeql/prefer-join": "off", "typesafeql/prefer-agg": "off" }
+      "files": ["**/*.test.ts", "**/*.test.tsx", "**/tests/**"],
+      "rules": {
+        "typesafeql/prefer-join": "off",
+        "typesafeql/prefer-group-by": "off",
+        "typesafeql/prefer-agg": "off",
+        "typesafeql/prefer-window": "off"
+      }
+    },
+    {
+      "files": ["src/components/**"],
+      "rules": { "typesafeql/prefer-join": "off", "typesafeql/prefer-window": "off" }
     }
   ]
 }
 ```
+
+Turn off the rules, not the linter: where linting also type-checks, as in Vite+ with `typeCheck:
+true`, leaving test files out through `ignorePatterns` leaves their types unchecked as well.
 
 `typesafeql/oxlint` exports the same object as `recommended`, for `extends` in `oxlint.config.ts`
 or to spread into a Vite+ `lint` block. Options: `prefer-join` takes `{ "semiJoins": true }` to
