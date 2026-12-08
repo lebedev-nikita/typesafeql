@@ -13,7 +13,14 @@ import {
   type ZipMode,
 } from "./join.ts";
 import { KeyMap } from "./keys.ts";
-import { comparator, type OrderKey } from "./order.ts";
+import {
+  comparator,
+  compare,
+  type Orderable,
+  type OrderableKeys,
+  type OrderKey,
+  type Present,
+} from "./order.ts";
 import { checkFrame, WindowFunction, windowed, type Over, type WindowColumns } from "./window.ts";
 import { single } from "./alias.ts";
 import type {
@@ -32,6 +39,14 @@ import type {
   SomeColumns,
   Sources,
 } from "./types.ts";
+
+/**
+ * The groups of `whereMax` and `whereMin`: a column, several columns, or a function that gives each
+ * row a key. Without it, the whole query is one group.
+ */
+export type Per<Row> = {
+  readonly per?: keyof Row | readonly (keyof Row)[] | ((row: Row) => unknown);
+};
 
 /**
  * A lazy query over rows of type `Row`; start one with `from` or `fullJoin`. Building a query runs
@@ -441,6 +456,38 @@ export class Query<Row> implements Iterable<Row> {
   }
 
   /**
+   * Keep the rows whose value is the greatest of their group, every row of a tie (a filter on
+   * SQL's `RANK() = 1`). The value is a column or a function of the row; values compare as
+   * `orderBy` compares them, and rows whose value is `null` or `undefined` are dropped, as `max`
+   * skips them. Without `per` the whole query is one group; `per` takes a column, several, or a
+   * function of the row, and groups compare structurally, as in {@link Query.groupBy}. Rows stay
+   * unchanged and in input order; chain {@link Query.whereMin} to break ties. Reads all rows first
+   * on every run.
+   */
+  whereMax(value: (row: Row) => Orderable, options?: Per<Row>): Query<Row>;
+  whereMax<K extends OrderableKeys<Row>>(column: K, options?: Per<Row>): Query<Row>;
+  whereMax(value: PropertyKey | ((row: Row) => Orderable), options?: Per<Row>): Query<Row> {
+    return this.#extremes(value, options, (order) => order > 0);
+  }
+
+  /** Like {@link Query.whereMax}, but keeps the rows whose value is the least of their group. */
+  whereMin(value: (row: Row) => Orderable, options?: Per<Row>): Query<Row>;
+  whereMin<K extends OrderableKeys<Row>>(column: K, options?: Per<Row>): Query<Row>;
+  whereMin(value: PropertyKey | ((row: Row) => Orderable), options?: Per<Row>): Query<Row> {
+    return this.#extremes(value, options, (order) => order < 0);
+  }
+
+  #extremes(
+    value: PropertyKey | ((row: Row) => Orderable),
+    options: Per<Row> | undefined,
+    better: (order: number) => boolean,
+  ): Query<Row> {
+    const read = typeof value === "function" ? value : (row: Row) => row[value as keyof Row];
+    const group = groupOf(options?.per);
+    return new Query(() => extremes(this, read as (row: Row) => Orderable, group, better));
+  }
+
+  /**
    * Keep at most the first `count` rows (SQL `LIMIT`). Streams and stops pulling from upstream as
    * soon as it has them, so it bounds the work of everything before it that streams.
    */
@@ -566,6 +613,36 @@ function keyOf<Row>(
   if (typeof head === "function") return head;
   const names = [head, ...columns] as (keyof Row)[];
   return names.length === 1 ? (row) => row[head as keyof Row] : (row) => names.map((n) => row[n]);
+}
+
+/** The group of a row for `whereMax` and `whereMin`: one for all rows without `per`. */
+function groupOf<Row>(per: Per<Row>["per"]): (row: Row) => unknown {
+  if (per === undefined) return () => undefined;
+  if (typeof per === "function") return per;
+  const [head, ...columns] = typeof per === "object" ? per : [per];
+  return head === undefined ? () => undefined : keyOf(head, columns);
+}
+
+/** The rows whose value is the best of their group, in input order. */
+function* extremes<Row>(
+  rows: Iterable<Row>,
+  value: (row: Row) => Orderable,
+  group: (row: Row) => unknown,
+  better: (order: number) => boolean,
+): Generator<Row> {
+  const candidates: { row: Row; value: Present; best: { value: Present } }[] = [];
+  const bests = new KeyMap<{ value: Present }>();
+  for (const row of rows) {
+    const v = value(row);
+    if (v == null) continue;
+    const key = group(row);
+    let best = bests.get(key);
+    if (best === undefined) bests.set(key, (best = { value: v }));
+    else if (better(compare(v, best.value))) best.value = v;
+    candidates.push({ row, value: v, best });
+  }
+  for (const candidate of candidates)
+    if (compare(candidate.value, candidate.best.value) === 0) yield candidate.row;
 }
 
 function* unique<Row>(rows: Iterable<Row>, key: (row: Row) => unknown): Generator<Row> {

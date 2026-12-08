@@ -19,6 +19,11 @@ export class Order<Row> {
   }
 }
 
+/** The columns of `Row` that hold orderable values. */
+export type OrderableKeys<Row> = {
+  [K in keyof Row]-?: Row[K] extends Orderable ? K : never;
+}[keyof Row];
+
 /** A sort key: an {@link Order} from {@link asc} or {@link desc}, or a bare selector, ascending. */
 export type OrderKey<Row> = ((row: Row) => Orderable) | Order<Row>;
 
