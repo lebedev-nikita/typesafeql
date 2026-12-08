@@ -3,78 +3,78 @@
   "baseline": "3b6560726c58f64d0bc82acf0672cd03ba2bf0dd",
   "items": {
     "skill:skills/typesafeql/SKILL.md": {
-      "fingerprint": "fce0931ee9be43b33baae1d8032f1f8b4d93018ab09ec4c89be2705b9b6cb8cc",
+      "fingerprint": "5feb12e37f6548e8c54a6107bb591ae69e7d37e15a81d3836c94264ed5148501",
       "snapshot": {
-        "skills/typesafeql/SKILL.md": "7e7b2f3ae88b81f9c263856aa6b659b4459f6391d5cca8b2e61054eed93500d8",
-        "skills/typesafeql/references/aggregates.md": "1e358ac7701cce61c311976022a87fea43db34f1e417018cfd7bb96b3a341ae8",
+        "skills/typesafeql/SKILL.md": "bf25ddff47bba4e158ad83156443bef541d3b84bc4571f198c6228fb57172968",
+        "skills/typesafeql/references/aggregates.md": "4791fdaa18ab0babd4d5c89bb72f4c81243459d2b30c2d7f3ca081d8c90dddbf",
         "skills/typesafeql/references/diffs.md": "1587cd2bf96950fd1ba2beb06d388b5c45c453e7171353e81bf04746c6c7574c",
         "skills/typesafeql/references/joins.md": "35ab4393f7be432a8215f0d5816176d11b966a894a5f494ff250934665b4c458",
         "skills/typesafeql/references/lint.md": "9d1654f30da142c800cfad604e68722b23386721f6ef6d1de3cc395ede0544e6",
         "skills/typesafeql/references/windows.md": "a7b358c01339ff7c3cb789796498b5e8a9aa8d96576ccd3a18be3db5461487f6",
-        "src/aggregate.ts": "ae52d0274f2e139286a03c271ba5d3aef555651d3e99c083d4f230e57f644840",
+        "src/aggregate.ts": "d7ad5381ad259ae46c17f178ec7b6637f5651dce56cee713c2e864e6856adad9",
         "src/alias.ts": "dd2402ab9c445f3f39dab94abcfd778a6b541edb12c2800bf6d389ee6833b8ff",
         "src/brand.ts": "483e0d7eb5f6734c7c270942e73f89f9f2496c6b6ecd33082315224302efe9cf",
         "src/index.ts": "75872f927a078dbbcdc4286048cc3624f10857d241dd5dfb1ffecc6b46ca1ea2",
         "src/join.ts": "69c7b372f5488f3bbc7b6275633f6594e8161858cfb7eb0ee19df6d97337d2d2",
         "src/keys.ts": "564b56a713dc68d386d61d76806a2beff94e53ae923fe11dd8a690bb6433c3c9",
-        "src/order.ts": "eb73432cb41f1822f66bf659ca8d5cb3762f0124e0784bf3acd72eb83570f03c",
+        "src/order.ts": "153e4260f5e15895d19c0e356669e116bf791fdf036f2470422dc744e5f32c11",
         "src/oxlint/ast.ts": "64c097dc01906b0fdb1c6354b91ce03127182009e901074939c52749940aa45e",
         "src/oxlint/index.ts": "e6439aef4fbf21183d115d56f318004f68bdd43d0efd1dab790b9869ad60d627",
         "src/oxlint/prefer-agg.ts": "3751ef26356c9af16aad932a85669cf88fae929cba4954d7bbbb14e064df7e9a",
         "src/oxlint/prefer-group-by.ts": "25c0a7b96e914a4f88732564780e82e8925d1866ad2a4c417bac71ffb477f427",
         "src/oxlint/prefer-join.ts": "1cb45b85b9a1e18352a1a926948bde1ad184bbdb6771d2c7f8d6224b1c56f322",
         "src/oxlint/prefer-window.ts": "6571c70bf0fa2485d1dea0013c04b586bc6c031a32c27c44c1bea498205e4590",
-        "src/query.ts": "a8f47b4bab7d2a3b190a7cc1d8ed09269d719b2d0399596febc89c71aa36da16",
+        "src/query.ts": "9bb93a6645c81e4ed4c0c97063b99f83e3e8778ef68ac0d9b55f6f13c46c7cc2",
         "src/sources.ts": "24a607ba1af0ff6195210f6d4090d03c86a97a469559d2290d09ad9a2ff6fe2d",
         "src/types.ts": "d176ce2afe2bf703b90cfe7ffe75e814d44da7d02a4a3dbe29b934a3a6a3ffa3",
         "src/window.ts": "d8453e423ef1b6201495006cdb1fb937193794b45bbde86c215ccbd940013955",
-        "test/examples.test.ts": "a868a337cc8d1f7440349061a6ab6b555acd35b3b718f94ba660740fc897c83e",
-        "test/examples.types.ts": "70b75de507e46651525a0648577fc1eeb138121ce26f645fbc50ef2a22668d83"
+        "test/examples.test.ts": "14ff96267a230aeecca4f68000956eebe129a933b51640983bbf559e8fdd500a",
+        "test/examples.types.ts": "4e165ce00d4fe3c6f11981ffb44e90de1214c34d1f680b4cd95d8db975310383"
       },
-      "head": "bff294a1dc9adea72707665921626f6311dbda3d",
+      "head": "cee89edf6e62b06f07a5cad6305f408021509a95",
       "outcome": "updated",
-      "reason": "Batch 13 and release 0.3.0: joins by key take column names (one shared name, or pairs { left: right }, several for a composite key), joinMany/joinOne/joinOneUnsafe take { select }, whereMax/whereMin keep the best rows of each group with ties, asc beside desc with column names (a bare column name rejected), toIndex with structural keys and get giving null; prefer-window best points to whereMax, prefer-join compositeKey names columns and toIndex, a valid case keeps toIndex/toMap reads silent. Updated SKILL.md (operator table, method list, rules on joins, orderBy, toMap/toIndex and absence, compile errors), joins.md, aggregates.md, windows.md (whereMax for N = 1, rank for top-N), lint.md (message table), skill_spec.md (batch 13), domain_map.yaml (tasks, two failure modes), versions 0.3.0. Evidence: 326 tests, vp check with type-level tests, fallow, intent maintainer validate, README samples, and the four consumer places rewritten in a copy of the consumer with the build linked: type check, 58 consumer tests, lint clean, documentBookmarks equal on 2,000 random documents.",
+      "reason": "Batch 14 and release 0.4.0: every sort key of orderBy, over.orderBy, first and last must be asc(key) or desc(key); a bare selector, like a bare column name, is a type error and a TypeError when built, and window checks its orderBy when built. Updated SKILL.md (the sort-key rule naming all four places), aggregates.md (first(asc(…))), README ordering section, domain_map.yaml (sort task, asc in the failure-mode patterns), skill_spec.md (batch 14), versions 0.4.0. Evidence: 327 tests with type-level rejections in each place, vp check, README samples, fallow, intent maintainer validate.",
       "evidence": [
-        "Changed: skills/typesafeql/SKILL.md, skills/typesafeql/references/aggregates.md, skills/typesafeql/references/joins.md, skills/typesafeql/references/lint.md, skills/typesafeql/references/windows.md, src/aggregate.ts, src/index.ts, src/join.ts, src/keys.ts, src/order.ts, src/oxlint/prefer-join.ts, src/oxlint/prefer-window.ts, src/query.ts, src/sources.ts, src/types.ts at bff294a1dc9adea72707665921626f6311dbda3d"
+        "Changed: skills/typesafeql/SKILL.md, skills/typesafeql/references/aggregates.md, src/aggregate.ts, src/order.ts, src/query.ts, test/examples.test.ts, test/examples.types.ts at cee89edf6e62b06f07a5cad6305f408021509a95"
       ]
     },
     "planning:skills/_artifacts": {
-      "fingerprint": "46559f9531f9c78de6070dca82ca9c758ff42e7ff458b48b48dbd439a6396130",
+      "fingerprint": "2ba454182769c0a3dc0f2557645044a273e800e40291056cf57824b71f4dba80",
       "snapshot": {
-        "skills/_artifacts/domain_map.yaml": "5e2c84bfe11855c1b484524c495c0659a3c780fb9958df687cf9315b5c8e3c7b",
-        "skills/_artifacts/skill_spec.md": "bdc5473fd9c3488c83a39895a545b673d75876d502c289a78610f11d2df7d3d6",
-        "skills/_artifacts/skill_tree.yaml": "c67929e40be62d81a4d69a7e9fbbf455460f59e287abb116c141bf2a1d35b620",
-        "skills/typesafeql/SKILL.md": "7e7b2f3ae88b81f9c263856aa6b659b4459f6391d5cca8b2e61054eed93500d8",
-        "skills/typesafeql/references/aggregates.md": "1e358ac7701cce61c311976022a87fea43db34f1e417018cfd7bb96b3a341ae8",
+        "skills/_artifacts/domain_map.yaml": "7070b1a4813de2c289dceaf89be2ea011779e0c3ef1ae2875851280456477882",
+        "skills/_artifacts/skill_spec.md": "257d3dc08086b5deb683073cab890f6dc3092b54ef1c63862f8b4169241af16e",
+        "skills/_artifacts/skill_tree.yaml": "ba329094e6c3b8341d93c6f834dfcd5a50e726982ce3d1e537db20f2a679c2b3",
+        "skills/typesafeql/SKILL.md": "bf25ddff47bba4e158ad83156443bef541d3b84bc4571f198c6228fb57172968",
+        "skills/typesafeql/references/aggregates.md": "4791fdaa18ab0babd4d5c89bb72f4c81243459d2b30c2d7f3ca081d8c90dddbf",
         "skills/typesafeql/references/diffs.md": "1587cd2bf96950fd1ba2beb06d388b5c45c453e7171353e81bf04746c6c7574c",
         "skills/typesafeql/references/joins.md": "35ab4393f7be432a8215f0d5816176d11b966a894a5f494ff250934665b4c458",
         "skills/typesafeql/references/lint.md": "9d1654f30da142c800cfad604e68722b23386721f6ef6d1de3cc395ede0544e6",
         "skills/typesafeql/references/windows.md": "a7b358c01339ff7c3cb789796498b5e8a9aa8d96576ccd3a18be3db5461487f6",
-        "src/aggregate.ts": "ae52d0274f2e139286a03c271ba5d3aef555651d3e99c083d4f230e57f644840",
+        "src/aggregate.ts": "d7ad5381ad259ae46c17f178ec7b6637f5651dce56cee713c2e864e6856adad9",
         "src/alias.ts": "dd2402ab9c445f3f39dab94abcfd778a6b541edb12c2800bf6d389ee6833b8ff",
         "src/brand.ts": "483e0d7eb5f6734c7c270942e73f89f9f2496c6b6ecd33082315224302efe9cf",
         "src/index.ts": "75872f927a078dbbcdc4286048cc3624f10857d241dd5dfb1ffecc6b46ca1ea2",
         "src/join.ts": "69c7b372f5488f3bbc7b6275633f6594e8161858cfb7eb0ee19df6d97337d2d2",
         "src/keys.ts": "564b56a713dc68d386d61d76806a2beff94e53ae923fe11dd8a690bb6433c3c9",
-        "src/order.ts": "eb73432cb41f1822f66bf659ca8d5cb3762f0124e0784bf3acd72eb83570f03c",
+        "src/order.ts": "153e4260f5e15895d19c0e356669e116bf791fdf036f2470422dc744e5f32c11",
         "src/oxlint/ast.ts": "64c097dc01906b0fdb1c6354b91ce03127182009e901074939c52749940aa45e",
         "src/oxlint/index.ts": "e6439aef4fbf21183d115d56f318004f68bdd43d0efd1dab790b9869ad60d627",
         "src/oxlint/prefer-agg.ts": "3751ef26356c9af16aad932a85669cf88fae929cba4954d7bbbb14e064df7e9a",
         "src/oxlint/prefer-group-by.ts": "25c0a7b96e914a4f88732564780e82e8925d1866ad2a4c417bac71ffb477f427",
         "src/oxlint/prefer-join.ts": "1cb45b85b9a1e18352a1a926948bde1ad184bbdb6771d2c7f8d6224b1c56f322",
         "src/oxlint/prefer-window.ts": "6571c70bf0fa2485d1dea0013c04b586bc6c031a32c27c44c1bea498205e4590",
-        "src/query.ts": "a8f47b4bab7d2a3b190a7cc1d8ed09269d719b2d0399596febc89c71aa36da16",
+        "src/query.ts": "9bb93a6645c81e4ed4c0c97063b99f83e3e8778ef68ac0d9b55f6f13c46c7cc2",
         "src/sources.ts": "24a607ba1af0ff6195210f6d4090d03c86a97a469559d2290d09ad9a2ff6fe2d",
         "src/types.ts": "d176ce2afe2bf703b90cfe7ffe75e814d44da7d02a4a3dbe29b934a3a6a3ffa3",
         "src/window.ts": "d8453e423ef1b6201495006cdb1fb937193794b45bbde86c215ccbd940013955",
-        "test/examples.test.ts": "a868a337cc8d1f7440349061a6ab6b555acd35b3b718f94ba660740fc897c83e",
-        "test/examples.types.ts": "70b75de507e46651525a0648577fc1eeb138121ce26f645fbc50ef2a22668d83"
+        "test/examples.test.ts": "14ff96267a230aeecca4f68000956eebe129a933b51640983bbf559e8fdd500a",
+        "test/examples.types.ts": "4e165ce00d4fe3c6f11981ffb44e90de1214c34d1f680b4cd95d8db975310383"
       },
-      "head": "bff294a1dc9adea72707665921626f6311dbda3d",
+      "head": "cee89edf6e62b06f07a5cad6305f408021509a95",
       "outcome": "updated",
-      "reason": "Batch 13 and release 0.3.0: joins by key take column names (one shared name, or pairs { left: right }, several for a composite key), joinMany/joinOne/joinOneUnsafe take { select }, whereMax/whereMin keep the best rows of each group with ties, asc beside desc with column names (a bare column name rejected), toIndex with structural keys and get giving null; prefer-window best points to whereMax, prefer-join compositeKey names columns and toIndex, a valid case keeps toIndex/toMap reads silent. Updated SKILL.md (operator table, method list, rules on joins, orderBy, toMap/toIndex and absence, compile errors), joins.md, aggregates.md, windows.md (whereMax for N = 1, rank for top-N), lint.md (message table), skill_spec.md (batch 13), domain_map.yaml (tasks, two failure modes), versions 0.3.0. Evidence: 326 tests, vp check with type-level tests, fallow, intent maintainer validate, README samples, and the four consumer places rewritten in a copy of the consumer with the build linked: type check, 58 consumer tests, lint clean, documentBookmarks equal on 2,000 random documents.",
+      "reason": "Batch 14 and release 0.4.0: every sort key of orderBy, over.orderBy, first and last must be asc(key) or desc(key); a bare selector, like a bare column name, is a type error and a TypeError when built, and window checks its orderBy when built. Updated SKILL.md (the sort-key rule naming all four places), aggregates.md (first(asc(…))), README ordering section, domain_map.yaml (sort task, asc in the failure-mode patterns), skill_spec.md (batch 14), versions 0.4.0. Evidence: 327 tests with type-level rejections in each place, vp check, README samples, fallow, intent maintainer validate.",
       "evidence": [
-        "Changed: skills/_artifacts/domain_map.yaml, skills/_artifacts/skill_spec.md, skills/_artifacts/skill_tree.yaml, skills/typesafeql/SKILL.md, skills/typesafeql/references/aggregates.md, skills/typesafeql/references/joins.md, skills/typesafeql/references/lint.md, skills/typesafeql/references/windows.md, src/aggregate.ts, src/index.ts, src/join.ts, src/keys.ts, src/order.ts, src/oxlint/prefer-join.ts, src/oxlint/prefer-window.ts, src/query.ts, src/sources.ts, src/types.ts at bff294a1dc9adea72707665921626f6311dbda3d"
+        "Changed: skills/_artifacts/domain_map.yaml, skills/_artifacts/skill_spec.md, skills/_artifacts/skill_tree.yaml, skills/typesafeql/SKILL.md, skills/typesafeql/references/aggregates.md, src/aggregate.ts, src/order.ts, src/query.ts, test/examples.test.ts, test/examples.types.ts at cee89edf6e62b06f07a5cad6305f408021509a95"
       ]
     }
   }

@@ -1,12 +1,12 @@
 # domain_map.yaml
 # Library: typesafeql
-# Version: 0.3.0
+# Version: 0.4.0
 # Date: 2026-12-09
 # Status: draft (first batch; one skill)
 
 library:
   name: typesafeql
-  version: 0.3.0
+  version: 0.4.0
   description: SQL-inspired, type-safe transformations of in-memory arrays, iterables and objects
   primary_framework: framework-agnostic
 
@@ -47,7 +47,8 @@ skills:
         joinOne, joinOneUnsafe, semiJoin, antiJoin, crossJoin; { select })
       - Pick one row per group, the best, first or latest (orderBy then distinct by key, or first
         and last by sort keys inside agg), or every row tied for the best (whereMax, whereMin)
-      - Sort by column names with the direction written out (orderBy(asc("a"), desc("b")))
+      - Sort with the direction of every key written out, by column names or selectors
+        (orderBy(asc("a"), desc((r) => r.b))), in orderBy, over.orderBy, first and last
       - Look values up by a composite key outside a query (toIndex)
       - Match two lists by position (zip, zipUnsafe), flatten nested arrays keeping parent columns
         (crossJoin per level), and pair the rows of one list (self crossJoin on rowNumber)
@@ -178,10 +179,10 @@ skills:
         mechanism: Frames are row offsets, so rows tied in orderBy get different running totals.
         wrong_pattern: |
           // expects tied days to share one running total
-          .window({ orderBy: (d) => d.day }, { total: sum((d) => d.visits) })
+          .window({ orderBy: asc("day") }, { total: sum((d) => d.visits) })
         correct_pattern: |
           // group ties first when they must share a total
-          .groupBy("day").agg({ visits: sum((d) => d.visits) }).window({ orderBy: (d) => d.day }, { total: sum((d) => d.visits) })
+          .groupBy("day").agg({ visits: sum((d) => d.visits) }).window({ orderBy: asc("day") }, { total: sum((d) => d.visits) })
         source: src/window.ts (Over.frame); test/window.test.ts
         priority: MEDIUM
         status: active
@@ -212,7 +213,7 @@ skills:
           Sorting worst-first so that `toMap`'s last row wins works but cannot be read without a
           comment; distinct by key keeps the first row of each key in the current order.
         wrong_pattern: |
-          .orderBy((g) => g.occurrences, desc((g) => g.number)).toMap((g) => g.id, (g) => g.number)
+          .orderBy(asc("occurrences"), desc("number")).toMap((g) => g.id, (g) => g.number)
         correct_pattern: |
           .orderBy(desc("occurrences"), asc("number")).distinct("id").toMap((g) => g.id, (g) => g.number)
         source: src/query.ts (Query.distinct); test/keys.test.ts; consumer feedback
