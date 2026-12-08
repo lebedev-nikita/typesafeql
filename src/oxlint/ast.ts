@@ -168,6 +168,30 @@ function callbackIteration(callback: FunctionNode, context: Context): Iteration 
   };
 }
 
+/** Methods of Playwright and Puppeteer that run the function they are given in the browser page. */
+const IN_PAGE = new Set([
+  "evaluate",
+  "evaluateHandle",
+  "$eval",
+  "$$eval",
+  "waitForFunction",
+  "addInitScript",
+  "evaluateOnNewDocument",
+]);
+
+/**
+ * Whether `node` lies in a function a test driver runs in the browser page, `page.evaluate(() =>
+ * …)`: code there cannot import a library.
+ */
+export function inBrowserPage(node: Node): boolean {
+  for (let child = node, parent = node.parent; parent; child = parent, parent = parent.parent) {
+    if (!isFunction(child) || parent.type !== "CallExpression") continue;
+    const call = methodCall(parent);
+    if (call && IN_PAGE.has(call.method) && call.args.includes(child)) return true;
+  }
+  return false;
+}
+
 export function isNamed(node: Node, name: string): boolean {
   return node.type === "Identifier" && node.name === name;
 }
@@ -319,4 +343,32 @@ export function firstIn(): (pass: Node, kind: string) => boolean {
     kinds.add(kind);
     return true;
   };
+}
+
+const CONTAINERS = new Set(["Map", "Set", "WeakMap", "WeakSet", "Array"]);
+
+/** Whether an expression makes a container: an array literal, `new Map()`, `new Set()`. */
+function isContainer(expression: Node): boolean {
+  if (expression.type === "ArrayExpression") return true;
+  if (expression.type !== "NewExpression") return false;
+  return expression.callee.type === "Identifier" && CONTAINERS.has(expression.callee.name);
+}
+
+/** Every expression assigned to a variable: its initializer and later writes. */
+function valuesOf(variable: Variable): Node[] {
+  return variable.references.flatMap(({ writeExpr }) => (writeExpr ? [writeExpr] : []));
+}
+
+/**
+ * Whether the value an entry starts from or is replaced by is a container: rows collected, or an
+ * index nested in an index, rather than a total.
+ */
+export function collectsRows(value: Node, context: Context, seen = new Set<Variable>()): boolean {
+  const expression = unwrap(value);
+  if (isContainer(expression)) return true;
+  if (expression.type === "LogicalExpression") return collectsRows(expression.right, context, seen);
+  const variable = resolve(expression, context);
+  if (variable === null || seen.has(variable)) return false;
+  seen.add(variable);
+  return valuesOf(variable).some((written) => collectsRows(written, context, seen));
 }

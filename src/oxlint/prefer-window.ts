@@ -1,6 +1,15 @@
-import type { Rule } from "@oxlint/plugins";
+import type { ESTree, Rule } from "@oxlint/plugins";
 
-import { firstIn, iterationOf, resolve, show, unwrap, type Iteration, type Node } from "./ast.ts";
+import {
+  inBrowserPage,
+  isNamed,
+  iterationOf,
+  resolve,
+  show,
+  unwrap,
+  type Iteration,
+  type Node,
+} from "./ast.ts";
 
 const isDistance = (node: Node): boolean =>
   node.type === "Literal" && typeof node.value === "number" && node.value > 0;
@@ -19,25 +28,52 @@ function neighbourOf(property: Node): Neighbour | null {
   return isDistance(offset.left) ? { position: unwrap(offset.right), fn: "lead" } : null;
 }
 
+const EQUALITY = new Set(["===", "!==", "==", "!="]);
+
+/** The expression `node` is the value of, above optional chains, non-null assertions and casts. */
+function above(node: Node): Node {
+  let outer = node;
+  while (outer.parent && unwrap(outer.parent) !== outer.parent) outer = outer.parent;
+  return outer;
+}
+
+/** The column read from a row, `rows[i - 1].team` gives "team", as the member expression. */
+function columnOf(row: Node): ESTree.MemberExpression | null {
+  const member = above(row).parent;
+  if (member?.type !== "MemberExpression" || member.computed || member.object !== above(row))
+    return null;
+  return member.property.type === "Identifier" ? member : null;
+}
+
+/** The name of a column read by a member expression. */
+const nameOf = (member: ESTree.MemberExpression): string =>
+  member.property.type === "Identifier" ? member.property.name : "";
+
+/** A neighbour read in a pass: the access by position and which way it looks. */
+type Read = { readonly node: Node; readonly fn: "lag" | "lead"; readonly pass: Iteration };
+
 /**
- * Reports a neighbouring row read by position inside a pass over the same collection:
- * `rows[index - 1]` and `rows[index + 1]` in a callback that takes the index.
+ * Reports the previous or next row of the same group read by position inside a pass over the same
+ * collection: a neighbour, `rows[index - 1]`, compared with the current row on one column, the
+ * group, while another of its columns is read, the value. That is `lag` or `lead` partitioned by
+ * the column. A neighbour read without such a group is left to plain JavaScript.
  */
 export const preferWindow: Rule = {
   meta: {
     type: "suggestion",
     docs: {
       description:
-        "Prefer typesafeql window functions over reading the previous or next row by position",
+        "Prefer typesafeql window functions over reading the previous or next row of a group by position",
     },
     schema: [],
     messages: {
       neighbour:
-        "This reads the {{which}} row of `{{rows}}` by position. Use typesafeql: `from({{rows}}).window({ … }, { {{which}}: {{fn}}((row) => …) })`.",
+        "This reads the {{which}} row of `{{rows}}` within a group of equal `{{key}}`. Use typesafeql: `from({{rows}}).window({ partitionBy: (row) => row.{{key}} }, { {{which}}: {{fn}}((row) => …) })`.",
     },
   },
   create(context) {
-    const first = firstIn();
+    /** The neighbour reads of every pass, by pass and direction. */
+    const reads = new Map<Node, Record<Read["fn"], Read[]>>();
 
     /** The pass `node` runs in, when `position` is the position of its current row. */
     function passAt(node: Node, position: Node): Iteration | null {
@@ -53,21 +89,63 @@ export const preferWindow: Rule = {
       return show(object, context) === show(iteration.source, context);
     }
 
+    /** Whether an expression is the column `name` of the current row: `row.name`, or `name` destructured. */
+    function isRowColumn(expression: Node, name: string, pass: Iteration): boolean {
+      const node = unwrap(expression);
+      const target = node.type === "MemberExpression" ? unwrap(node.object) : node;
+      if (node.type === "MemberExpression" && (node.computed || nameOf(node) !== name))
+        return false;
+      if (node.type !== "MemberExpression" && !isNamed(node, name)) return false;
+      const variable = resolve(target, context);
+      return variable !== null && pass.rows.includes(variable);
+    }
+
+    /** The column on which a neighbour is compared with the current row for equality, if any. */
+    function groupOf(member: ESTree.MemberExpression, pass: Iteration): string | null {
+      const value = above(member);
+      const comparison = value.parent;
+      if (comparison?.type !== "BinaryExpression" || !EQUALITY.has(comparison.operator))
+        return null;
+      const other = comparison.left === value ? comparison.right : comparison.left;
+      return isRowColumn(other, nameOf(member), pass) ? nameOf(member) : null;
+    }
+
+    /** Reports a pass whose neighbour reads compare a group and read another column. */
+    function judge(found: readonly Read[]): void {
+      const [head] = found;
+      if (!head) return;
+      const columns = found.flatMap(({ node }) => {
+        const member = columnOf(node);
+        return member ? [member] : [];
+      });
+      const key = columns.map((member) => groupOf(member, head.pass)).find((k) => k !== null);
+      if (!key || !columns.some((member) => nameOf(member) !== key)) return;
+      context.report({
+        node: head.node,
+        messageId: "neighbour",
+        data: {
+          rows: show(head.pass.source, context),
+          fn: head.fn,
+          key,
+          which: head.fn === "lag" ? "previous" : "next",
+        },
+      });
+    }
+
     return {
       MemberExpression(node) {
         const found = node.computed ? neighbourOf(node.property) : null;
-        const iteration = found && passAt(node, found.position);
-        if (!found || !iteration || !isWhole(unwrap(node.object), iteration)) return;
-        if (!first(iteration.node, found.fn)) return;
-        context.report({
-          node,
-          messageId: "neighbour",
-          data: {
-            rows: show(iteration.source, context),
-            fn: found.fn,
-            which: found.fn === "lag" ? "previous" : "next",
-          },
-        });
+        const pass = found && passAt(node, found.position);
+        if (!found || !pass || !isWhole(unwrap(node.object), pass) || inBrowserPage(node)) return;
+        const byWay = reads.get(pass.node) ?? { lag: [], lead: [] };
+        reads.set(pass.node, byWay);
+        byWay[found.fn].push({ node, fn: found.fn, pass });
+      },
+      "Program:exit"() {
+        for (const { lag, lead } of reads.values()) {
+          judge(lag);
+          judge(lead);
+        }
       },
     };
   },

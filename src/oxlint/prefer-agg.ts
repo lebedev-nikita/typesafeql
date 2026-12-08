@@ -1,6 +1,7 @@
 import type { Rule, Variable } from "@oxlint/plugins";
 
 import {
+  inBrowserPage,
   isNamed,
   methodCall,
   rootVariable,
@@ -44,6 +45,30 @@ function baseOf(collection: Node): Node {
   return base;
 }
 
+/** Calls that list a collection without computing it anew: `Object.values(stats)`. */
+const LISTS = new Set(["Object.keys", "Object.values", "Object.entries", "Array.from"]);
+
+/**
+ * Whether an expression names the same collection every time it runs: a variable, members of one,
+ * or a listing of such, `Object.values(stats)`. A call or an `await` computes a new one each time,
+ * so totals over it in separate passes may count different data.
+ */
+function isStable(expression: Node): boolean {
+  const node = unwrap(expression);
+  if (node.type === "Identifier" || node.type === "ThisExpression") return true;
+  if (node.type !== "MemberExpression") return isStableList(node);
+  const property = !node.computed || node.property.type === "Literal" || isStable(node.property);
+  return property && isStable(node.object);
+}
+
+/** Whether a call lists a stable collection: `Object.values(stats)`, `Array.from(rows)`. */
+function isStableList(node: Node): boolean {
+  const call = methodCall(node);
+  const [argument, ...rest] = call?.args ?? [];
+  if (!call || call.object.type !== "Identifier" || !argument || rest.length > 0) return false;
+  return LISTS.has(`${call.object.name}.${call.method}`) && isStable(argument);
+}
+
 /**
  * Reports several totals computed over one collection in separate passes: `reduce`,
  * `filter(…).length` and `Math.max(...rows.map(…))`, three or more by default.
@@ -74,8 +99,9 @@ export const preferAgg: Rule = {
     const folds = new Map<Variable | null, Map<string, Node[]>>();
 
     function fold(node: Node, collection: Node | null): void {
-      if (collection === null) return;
+      if (collection === null || inBrowserPage(node)) return;
       const base = baseOf(collection);
+      if (!isStable(base)) return;
       const root = rootVariable(base, context);
       const byText = folds.get(root) ?? new Map<string, Node[]>();
       folds.set(root, byText);
