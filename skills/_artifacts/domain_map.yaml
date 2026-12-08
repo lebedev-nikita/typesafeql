@@ -1,12 +1,12 @@
 # domain_map.yaml
 # Library: typesafeql
-# Version: 0.1.1
+# Version: 0.2.0
 # Date: 2026-12-08
 # Status: draft (first batch; one skill)
 
 library:
   name: typesafeql
-  version: 0.1.1
+  version: 0.2.0
   description: SQL-inspired, type-safe transformations of in-memory arrays, iterables and objects
   primary_framework: framework-agnostic
 
@@ -28,11 +28,13 @@ skills:
     type: core
     covers:
       - from, entries, fullJoin
-      - Query.where, select, join, leftJoin, joinMany, semiJoin, antiJoin, crossJoin
-      - Query.groupBy().agg, Query.agg, window, orderBy, desc, distinct, limit, offset, pipe
-      - Query.first, toArray, toMap, toRecord
-      - count, sum, avg, min, max, first, last, array, every, some, filter, derive, byKey, record,
-        aggregate
+      - Query.where, notNull, select, join, leftJoin, joinMany, joinOne, joinOneUnsafe, semiJoin,
+        antiJoin, crossJoin, zip, zipUnsafe
+      - Query.groupBy().agg, Query.agg, window (also without over), orderBy, desc, distinct (of
+        rows, or of the first row per key), limit, offset, pipe
+      - Query.first, firstUnsafe, toArray, toMap, toRecord
+      - count, sum, avg, min, max, first, last (also by sort keys), lastValue, array, concat,
+        every, some, filter, derive, byKey, recordUnsafe, aggregate
       - rowNumber, rank, denseRank, lag, lead, windowFunction, Over.frame
       - compile-time errors encoded by OneAlias, NewAlias, OtherKey, BothRows, DistinctAliases,
         SomeColumns
@@ -41,9 +43,15 @@ skills:
     tasks:
       - Decide whether an in-memory data transformation should use TypesafeQL or plain JavaScript
       - Match rows of two or more collections by key or by condition and combine them (join,
-        leftJoin, joinMany, semiJoin, antiJoin, crossJoin)
+        leftJoin, joinMany, joinOne, joinOneUnsafe, semiJoin, antiJoin, crossJoin)
+      - Pick one row per group, the best, first or latest (orderBy then distinct by key, or first
+        and last by sort keys inside agg)
+      - Match two lists by position (zip, zipUnsafe), flatten nested arrays keeping parent columns
+        (crossJoin per level), and pair the rows of one list (self crossJoin on rowNumber)
+      - Carry the last present value forward and split rows into segments that each start at a
+        marker row (window with lastValue, or a running count then groupBy)
       - Group rows and compute several aggregates in one pass, including nested breakdowns
-        (groupBy().agg, byKey, record, filter, derive)
+        (groupBy().agg, byKey, recordUnsafe, filter, derive)
       - Diff two collections into added, removed and changed rows (fullJoin)
       - Rank rows per group, take top-N with ties, compute running totals and previous or next
         values (window functions)
@@ -52,9 +60,13 @@ skills:
         library applies in a codebase
     reference_candidates:
       - topic: joins
-        reason: six join operators, key versus predicate matching, nesting with joinMany
+        reason: >-
+          nine join operators with zip and the Unsafe twins, key versus predicate matching, nesting
+          with joinMany, unnesting and pairs with crossJoin
       - topic: aggregates
-        reason: eleven aggregates, wrapping modifiers and nested specs with byKey and record
+        reason: >-
+          twelve aggregates, wrapping modifiers, nested specs with byKey and recordUnsafe, one row per
+          group
       - topic: diffs
         reason: fullJoin's union row type and its narrowing
       - topic: windows
@@ -174,6 +186,30 @@ skills:
         correct_pattern: |
           from(events).groupBy("user").agg({ events: array() }).toMap((g) => g.user)
         source: src/query.ts (toMap, toRecord); test/query.test.ts
+        priority: MEDIUM
+        status: active
+      - mistake: Replacing an asserted lookup with an inner join
+        mechanism: >-
+          `index.get(key)!` and `find(…)!` failed loudly on a row without a match; `join` drops that
+          row silently and multiplies a row whose key is duplicated.
+        wrong_pattern: |
+          from(cases).join({ status: statuses }, (c) => c.label, (s) => s.label)
+        correct_pattern: |
+          from(cases).joinOneUnsafe({ status: statuses }, (c) => c.label, (s) => s.label)
+        source: >-
+          src/query.ts (Query.joinOneUnsafe); src/join.ts; feedback from a 70,000-line consumer, where
+          agents rewrote `Map.get(…)!` as `join`
+        priority: HIGH
+        status: active
+      - mistake: Picking each group's winner by a reversed sort before toMap
+        mechanism: >-
+          Sorting worst-first so that `toMap`'s last row wins works but cannot be read without a
+          comment; distinct by key keeps the first row of each key in the current order.
+        wrong_pattern: |
+          .orderBy((g) => g.occurrences, desc((g) => g.number)).toMap((g) => g.id, (g) => g.number)
+        correct_pattern: |
+          .orderBy(desc((g) => g.occurrences), (g) => g.number).distinct("id").toMap((g) => g.id, (g) => g.number)
+        source: src/query.ts (Query.distinct); test/keys.test.ts; consumer feedback
         priority: MEDIUM
         status: active
 

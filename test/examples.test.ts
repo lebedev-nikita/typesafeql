@@ -14,7 +14,7 @@ import {
   lag,
   lead,
   rank,
-  record,
+  recordUnsafe,
   rowNumber,
   sum,
   type Query,
@@ -201,10 +201,10 @@ describe("aggregates", () => {
   type Row = (typeof rows)[number];
 
   test("nested specs over the whole query", () => {
-    const tally = record(["correct", "wrong", "missed"], (r: Row) => r.verdict, count());
+    const tally = recordUnsafe(["correct", "wrong", "missed"], (r: Row) => r.verdict, count());
     const scores = from(rows).agg({
       total: tally,
-      byParameter: record(["height", "orientation", "stance"], (r) => r.parameter, tally),
+      byParameter: recordUnsafe(["height", "orientation", "stance"], (r) => r.parameter, tally),
       byFunction: byKey((r) => r.fn, tally),
       wrong: filter(
         (r) => r.verdict === "wrong",

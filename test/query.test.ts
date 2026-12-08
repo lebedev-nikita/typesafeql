@@ -66,6 +66,35 @@ describe("where", () => {
   });
 });
 
+describe("notNull", () => {
+  type Question = { id: string | null; number?: number | null; text: string };
+  const questions: Question[] = [
+    { id: "a", number: 1, text: "x" },
+    { id: null, number: 2, text: "y" },
+    { id: "", text: "z" },
+    { id: "b", number: null, text: "w" },
+  ];
+
+  test("drops the rows whose column is null or undefined, and narrows its type", () => {
+    const rows = from(questions).notNull("id").toArray();
+
+    expect(rows.map((row) => row.text)).toEqual(["x", "z", "w"]);
+    expectTypeOf(rows).toEqualTypeOf<{ id: string; number?: number | null; text: string }[]>();
+  });
+
+  test("with several columns needs all of them present, an optional one included", () => {
+    const rows = from(questions).notNull("id", "number").toArray();
+
+    expect(rows).toEqual([{ id: "a", number: 1, text: "x" }]);
+    expectTypeOf(rows).toEqualTypeOf<{ id: string; number: number; text: string }[]>();
+  });
+
+  test("a name that is not a column is a compile error", () => {
+    // @ts-expect-error not a column of the rows
+    from(questions).notNull("missing");
+  });
+});
+
 describe("select", () => {
   test("maps every row to a new one", () => {
     const rows = from([{ a: 1, b: "x" }])
@@ -140,6 +169,18 @@ describe("first", () => {
 
   test("is null on an empty query", () => {
     expect(from<string>([]).first()).toBeNull();
+  });
+
+  test("firstUnsafe is the first row typed without null, and throws on an empty query", () => {
+    const { source, counter } = naturals();
+    const row = from(source).firstUnsafe();
+
+    expect(row).toBe(0);
+    expect(counter).toEqual({ pulled: 1, closed: 1 });
+    expectTypeOf(row).toEqualTypeOf<number>();
+    expect(() => from<string>([]).firstUnsafe()).toThrow(
+      new RangeError("firstUnsafe: the query has no rows"),
+    );
   });
 });
 

@@ -168,8 +168,9 @@ console.log(from({ order: orders }).first());
 ### Filtering and projection
 
 `where` keeps the rows a predicate accepts, and narrows the row type when the predicate is a type
-guard. `select` maps every row to a new value, `distinct` drops rows structurally equal to an
-earlier one, `offset` and `limit` skip and take.
+guard. `notNull("column", …)` keeps the rows whose columns are neither `null` nor `undefined` and
+narrows their types, which a predicate on a column cannot. `select` maps every row to a new value,
+`distinct` drops rows structurally equal to an earlier one, `offset` and `limit` skip and take.
 
 ```ts
 import { from } from "typesafeql";
@@ -186,6 +187,31 @@ console.log(busy);
 //   { customerId: 1, month: "2026-02" },
 //   { customerId: 3, month: "2026-02" },
 // ]
+
+const contacts = [
+  { name: "Ada", email: "ada@example.com" },
+  { name: "Linus", email: null },
+];
+const emails = from(contacts)
+  .notNull("email")
+  .select((c) => c.email.toUpperCase())
+  .toArray();
+console.log(emails); // ["ADA@EXAMPLE.COM"]
+```
+
+`distinct` given column names, or a function of the row, compares those keys instead and keeps the
+first whole row of each, as Postgres's `DISTINCT ON`. After an `orderBy` that picks the best row
+of each key:
+
+```ts
+import { desc, from } from "typesafeql";
+
+const biggest = from(orders)
+  .orderBy(desc((o) => o.total))
+  .distinct("month")
+  .select((o) => [o.month, o.id])
+  .toArray();
+console.log(biggest); // [["2026-01", 101], ["2026-02", 104]]
 ```
 
 ### Joins
@@ -203,17 +229,29 @@ The matching row goes into a new column named by the source's alias, `{ alias: s
 must not already be a column of the row; columns are never merged flat. Joins that add a column
 need object rows.
 
-| Method      | Row without a match | Row with n matches  | Adds to the row                         |
-| ----------- | ------------------- | ------------------- | --------------------------------------- |
-| `join`      | dropped             | n rows              | the match                               |
-| `leftJoin`  | kept                | n rows              | the match, or `null`                    |
-| `joinMany`  | kept                | one row             | the array of matches, `[]` when none    |
-| `semiJoin`  | dropped             | one row             | nothing; the source needs no alias      |
-| `antiJoin`  | kept                | dropped             | nothing; the source needs no alias      |
-| `crossJoin` | —                   | one row per element | each element of the source              |
-| `fullJoin`  | kept, on both sides | n rows              | both aliases, `null` for a missing side |
+| Method          | Row without a match | Row with n matches  | Adds to the row                         |
+| --------------- | ------------------- | ------------------- | --------------------------------------- |
+| `join`          | dropped             | n rows              | the match                               |
+| `leftJoin`      | kept                | n rows              | the match, or `null`                    |
+| `joinMany`      | kept                | one row             | the array of matches, `[]` when none    |
+| `joinOne`       | kept                | one row             | the match if n = 1, otherwise `null`    |
+| `joinOneUnsafe` | throws              | throws unless n = 1 | the match                               |
+| `semiJoin`      | dropped             | one row             | nothing; the source needs no alias      |
+| `antiJoin`      | kept                | dropped             | nothing; the source needs no alias      |
+| `crossJoin`     | —                   | one row per element | each element of the source              |
+| `fullJoin`      | kept, on both sides | n rows              | both aliases, `null` for a missing side |
 
-`crossJoin` also takes a function of the row as its source, like SQL's `CROSS JOIN LATERAL`.
+`crossJoin` also takes a function of the row as its source, like SQL's `CROSS JOIN LATERAL` or
+`UNNEST`: one `crossJoin` per level flattens nested arrays, every row keeping its parents' columns.
+
+`zip({ alias: source })` pairs each row with the element at the same position, a join on the
+ordinal. Every row stays, with `null` once the source has run out, and the source's elements past
+the last row are ignored; add `notNull(alias)` to stop at the shorter side.
+
+`join` drops a row without a match silently, and `joinOne` gives it `null`. Where the code before
+asserted the match, `byId.get(row.id)!` or `find(…)!`, use `joinOneUnsafe`: it throws a
+`RangeError` on a row with no match or several, so missing or duplicated data still fails loudly.
+`zipUnsafe` likewise throws on sides of different lengths.
 
 ```ts
 import { from } from "typesafeql";
@@ -251,6 +289,24 @@ const silent = from(customers).antiJoin(
   (o) => o.customerId,
 );
 console.log(silent.select((c) => c.name).toArray()); // ["Edsger"]
+
+const buyers = from(orders)
+  .joinOneUnsafe(
+    { customer: customers },
+    (o) => o.customerId,
+    (c) => c.id,
+  )
+  .select((o) => o.customer.name)
+  .distinct()
+  .toArray();
+console.log(buyers); // ["Ada", "Linus", "Grace"]
+
+const medals = [{ label: "gold" }, { label: "silver" }, { label: "bronze" }];
+const awarded = from(customers)
+  .zip({ medal: medals })
+  .select((c) => `${c.name}: ${c.medal?.label ?? "none"}`)
+  .toArray();
+console.log(awarded); // ["Ada: gold", "Linus: silver", "Grace: bronze", "Edsger: none"]
 ```
 
 ### Full join
@@ -299,19 +355,22 @@ console.log(changes); // ["UK: 100 → 120", "removed FI", "added NL"]
 properties become the group's columns. `agg` then adds one column per aggregate. `agg` on a query
 without `groupBy` folds all its rows into one value of the spec's shape.
 
-The aggregates are `count`, `sum`, `avg`, `min`, `max`, `first`, `last`, `array`, `every` and
-`some`. `sum` and `avg` skip `null` and `undefined` values, and `count` takes an optional
-predicate. Three functions wrap an aggregate, or a whole object of them:
+The aggregates are `count`, `sum`, `avg`, `min`, `max`, `first`, `last`, `lastValue`, `array`,
+`concat`, `every` and `some`. `sum`, `avg`, `lastValue` and `concat` skip `null` and `undefined`
+values, and `count` takes
+an optional predicate. `first` and `last` give the first and last row; given sort keys, as
+`orderBy` takes them, they give the first and last row in that order, the row of the least or
+greatest value. `concat(value, separator)` joins strings, as SQL's `STRING_AGG`. Three functions wrap an aggregate, or a whole object of them:
 
 - `filter(predicate, spec)` feeds it only the rows the predicate accepts, as SQL's
   `FILTER (WHERE …)`;
 - `derive(spec, compute)` computes a value from its result, as `SUM(x) / COUNT(*)`;
-- `byKey(key, spec)` and `record(domain, key, spec)` group again inside the group: `byKey` gives a
-  `Map` in order of first appearance, `record` a plain object with every key of a fixed domain,
+- `byKey(key, spec)` and `recordUnsafe(domain, key, spec)` group again inside the group: `byKey` gives a
+  `Map` in order of first appearance, `recordUnsafe` a plain object with every key of a fixed domain,
   empty groups included; a key outside the domain throws.
 
 ```ts
-import { avg, byKey, count, derive, filter, from, record, sum } from "typesafeql";
+import { avg, byKey, count, derive, filter, from, recordUnsafe, sum } from "typesafeql";
 
 const perCustomer = from(orders)
   .groupBy("customerId")
@@ -338,10 +397,10 @@ console.log(perCustomer);
 
 const summary = from(orders).agg({
   revenue: sum((o) => o.total),
-  byStatus: record(["paid", "refunded"], (o) => o.status, count()),
+  byStatus: recordUnsafe(["paid", "refunded"], (o) => o.status, count()),
   byMonth: byKey(
     (o) => o.month,
-    record(
+    recordUnsafe(
       ["paid", "refunded"],
       (o) => o.status,
       sum((o) => o.total),
@@ -357,6 +416,24 @@ console.log(summary);
 //     ["2026-02", { paid: 145, refunded: 30 }],
 //   ]),
 // }
+```
+
+```ts
+import { concat, desc, first, from } from "typesafeql";
+
+const months = from(orders)
+  .groupBy("month")
+  .agg({
+    ids: concat((o) => String(o.id), ", "),
+    biggest: first(desc((o) => o.total)),
+  })
+  .select((m) => ({ month: m.month, ids: m.ids, biggest: m.biggest?.id }))
+  .toArray();
+console.log(months);
+// [
+//   { month: "2026-01", ids: "101, 102", biggest: 101 },
+//   { month: "2026-02", ids: "103, 104, 105, 106", biggest: 104 },
+// ]
 ```
 
 A custom aggregate is an `init`, a `step` and a `done`. `step` may mutate the state and return it;
@@ -394,7 +471,8 @@ flat into the row, replacing columns of the same names. A column is either a win
 computed from the row's place in its partition, or any aggregate or spec, folded over the row's
 frame.
 
-- `over`: `partitionBy` (one partition when absent), `orderBy` (as in `orderBy`), `frame`.
+- `over`: `partitionBy` (one partition when absent), `orderBy` (as in `orderBy`), `frame`. Leave
+  it out, `window(columns)`, for one partition in input order.
 - Window functions: `rowNumber`, `rank`, `denseRank`, `lag` and `lead` (`null` past the end of the
   partition), and custom ones from `windowFunction`.
 - `frame: [from, to]` gives the rows an aggregate folds as offsets from the current row in window
@@ -430,6 +508,26 @@ console.log(timeline);
 
 An aggregate over a whole partition is computed once and every row of the partition gets the same
 value, the same array for `array()`: copy it before changing it.
+
+`lastValue(value)` over a frame open at the start carries the last value that is not `null`
+forward, as SQL's `LAST_VALUE(value) IGNORE NULLS`. Without `orderBy` the default frame is the
+whole partition, so a running value needs the frame written out:
+
+```ts
+import { from, lastValue } from "typesafeql";
+
+const log = [
+  { day: 1, status: "open" },
+  { day: 2, status: null },
+  { day: 3, status: "closed" },
+  { day: 4, status: null },
+];
+const statuses = from(log)
+  .window({ frame: [-Infinity, 0] }, { status: lastValue((e) => e.status) })
+  .select((e) => e.status)
+  .toArray();
+console.log(statuses); // ["open", "open", "closed", "closed"]
+```
 
 Frames count rows, unlike SQL's default `RANGE` frame: rows that tie in `orderBy` (peers) are not
 pulled into each other's frames, so a running total differs between them. Ranking functions do
@@ -482,7 +580,8 @@ console.log(byName.select((p) => p.name).toArray()); // ["Bea", "al", "bob"]
 A query runs when it is iterated (`for … of`, spread) or turned into a result:
 
 - `toArray()` collects the rows;
-- `first()` gives the first row, or `null`, and pulls only that row;
+- `first()` gives the first row, or `null`, and pulls only that row; `firstUnsafe()` throws on an
+  empty query instead;
 - `toMap(key, value?)` and `toRecord(key, value?)` index the rows, or a value of each row, by a
   key; on a duplicate key the last row wins;
 - `agg(spec)` folds all rows, as in [Grouping and aggregates](#grouping-and-aggregates);
@@ -530,12 +629,12 @@ code TypesafeQL should replace. Enable it in `.oxlintrc.json`:
 block of a Vite+ config, or pass it to `extends` in `oxlint.config.ts`. The plugin loads in ESLint 9
 too, as `plugins: { typesafeql }` with its default export.
 
-| Rule              | Reports                                                                                                                                                                                                                                                                                 | Points to                                  |
-| ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------ |
-| `prefer-join`     | `find` or `filter` over another collection inside `map`, `flatMap`, `forEach`, `reduce` or `for…of`; a `Map` or object index built from one collection and read for every row of another; a lookup by a key glued into a string; nested `for…of` loops whose `if` compares the two rows | `join`, `leftJoin`, `joinMany`, array keys |
-| `prefer-group-by` | a `Map` or an object whose entries are read and updated for every row: counters, sums, text joined per key                                                                                                                                                                              | `groupBy(…).agg(…)`, `byKey`, `record`     |
-| `prefer-agg`      | three or more separate passes that each compute a total over one collection: `reduce`, `filter(…).length`, `Math.max(...rows.map(…))`                                                                                                                                                   | one `agg({ … })`                           |
-| `prefer-window`   | `rows[index - 1]` or `rows[index + 1]` inside a callback over the same `rows`                                                                                                                                                                                                           | `window` with `lag` or `lead`              |
+| Rule              | Reports                                                                                                                                                                                                                                                                                                                                                  | Points to                                                   |
+| ----------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------- |
+| `prefer-join`     | `find` or `filter` over another collection inside `map`, `flatMap`, `forEach`, `reduce` or `for…of`; a `Map` or object index built from one collection and read for every row of another; a lookup by a key glued into a string; nested `for…of` loops whose `if` compares the two rows; any of these whose match the code asserts with `!` or a `throw` | `join`, `leftJoin`, `joinMany`, `joinOneUnsafe`, array keys |
+| `prefer-group-by` | a `Map` or an object whose entries are read and updated for every row: counters, sums, text joined per key                                                                                                                                                                                                                                               | `groupBy(…).agg(…)`, `byKey`, `recordUnsafe`                |
+| `prefer-agg`      | three or more separate passes that each compute a total over one collection: `reduce`, `filter(…).length`, `Math.max(...rows.map(…))`                                                                                                                                                                                                                    | one `agg({ … })`                                            |
+| `prefer-window`   | `rows[index - 1]` or `rows[index + 1]` inside a callback over the same `rows`, compared with the current row on one column while another of its columns is read: the previous or next row of the same group                                                                                                                                              | `window` with `partitionBy` and `lag` or `lead`             |
 
 Two rules take options. `prefer-join` with `{ "semiJoins": true }` also reports a search or lookup
 that only keeps or drops rows, such as `users.filter((u) => orders.some((o) => o.userId === u.id))`;
@@ -543,20 +642,45 @@ by default one `filter` with a membership test is left alone. `prefer-agg` with 
 lowers its threshold from three passes.
 
 The rules stay silent on what plain JavaScript does well: collecting rows into arrays per key,
-building an index, a lookup in a `Map` the function was given, a search of a collection the row
-itself holds, a list the loop itself grows.
+building an index, a lookup in a `Map` the function was given or fills on demand as a cache, a
+search of a collection the row itself holds or selects, a list the loop itself grows, a neighbour
+read by position in one pass over one array, a pass over
+a small fixed list (an array literal, or a constant written out in the code), a scan that carries
+a state from row to row, and code that runs in a browser page through `page.evaluate` and the like.
 
-An oxlint JS plugin has no type information, so the rules go by the shape of the code. Where a
-report marks code that should stay as it is, a hot loop for instance, silence it on the spot:
-`// oxlint-disable-next-line typesafeql/prefer-join`.
+An oxlint JS plugin has no type information, so the rules go by the shape of the code, and part of
+what they report is better left as it is: in one 70,000-line codebase about a third of the reports
+stayed. Keep them at `warn` rather than failing a build on them. Silence a report on the spot,
+with the reason, `// oxlint-disable-next-line typesafeql/prefer-join -- runs per frame`, and turn the rules off for code the library does not suit as a whole, such as tests that assert
+row by row and rendering hot paths, with `overrides` in `.oxlintrc.json`:
+
+```json
+{
+  "overrides": [
+    {
+      "files": ["**/*.test.ts", "src/components/**"],
+      "rules": { "typesafeql/prefer-join": "off", "typesafeql/prefer-agg": "off" }
+    }
+  ]
+}
+```
+
+A rewrite is not always shorter. With a formatter's line width of 80, a join with two key
+selectors takes five lines where a `Map` index and its `get` took two or three; what it buys is
+typed rows without `!`, array keys instead of glued strings, and one pass for several totals.
 
 ## Semantics
 
-- **Absence is `null`, never `undefined`.** A missing join partner, `lag` and `lead` past the ends of the
-  partition, `avg`, `min`, `max`, `first` and `last` over no values, and `first()` on an empty
-  query are all `null`.
+- **Absence is `null`, never `undefined`.** The missing side of `leftJoin`, `joinOne`, `zip` and
+  `fullJoin`, `lag` and `lead` past the ends of the partition, `avg`, `min`, `max`, `first`,
+  `last` and `lastValue` over no values, and `first()` on an empty query are all `null`.
   `toMap` and `toRecord` return a plain `Map` and object, where a missing key reads as `undefined`
   as usual.
+- **Only an `Unsafe` operator throws on the data.** Where an operator could throw or give `null`, it
+  gives `null`, and a twin named with `Unsafe` throws a `RangeError` instead: `firstUnsafe()` on an
+  empty query, `joinOneUnsafe` on a row with no match or several, `zipUnsafe` on sides of different
+  lengths. `recordUnsafe` throws on a key outside its domain and has no twin: `byKey` takes any key. The `Unsafe` twins type the value without `null`. Invalid arguments, such as a negative
+  `limit`, still throw when the query is built.
 - **Keys compare structurally, with JavaScript semantics.** Join keys, group keys, partitions and
   `distinct` compare primitives by SameValueZero and never across types (`1`, `"1"` and `1n`
   differ); arrays element by element; plain objects property by property, in any order; dates by

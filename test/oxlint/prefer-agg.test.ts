@@ -5,6 +5,30 @@ const passes = (rows: string, count: number) => ({ messageId: "passes", data: { 
 tester.run("prefer-agg", rule("prefer-agg"), {
   valid: [
     {
+      name: "totals over a collection computed anew each time, by an await or a call",
+      code: `
+        const before = Object.values((await persisted()).annotations).filter((a) => a.comment).length;
+        await click();
+        const after = Object.values((await persisted()).annotations).filter((a) => a.comment).length;
+        const last = Object.values((await persisted()).annotations).filter((a) => a.comment).length;
+        const a = load().rows.reduce((sum, row) => sum + row.n, 0);
+        const b = load().rows.reduce((sum, row) => sum + row.m, 0);
+        const c = load().rows.filter((row) => row.ok).length;
+      `,
+    },
+    {
+      name: "code that runs in a browser page",
+      code: `
+        await page.evaluate(() => {
+          const boxes = [...document.querySelectorAll("p")];
+          const width = boxes.reduce((sum, box) => sum + box.clientWidth, 0);
+          const height = boxes.reduce((sum, box) => sum + box.clientHeight, 0);
+          const empty = boxes.filter((box) => !box.textContent).length;
+          return { width, height, empty };
+        });
+      `,
+    },
+    {
       name: "two totals over a collection",
       code: `
         const total = orders.reduce((sum, order) => sum + order.total, 0);
@@ -41,6 +65,15 @@ tester.run("prefer-agg", rule("prefer-agg"), {
     },
   ],
   invalid: [
+    {
+      name: "the values of one object listed for every total",
+      code: `
+        const total = Object.values(stats).reduce((sum, s) => sum + s.total, 0);
+        const paid = Object.values(stats).filter((s) => s.paid).length;
+        const best = Math.max(...Object.values(stats).map((s) => s.total));
+      `,
+      errors: [passes("Object.values(stats)", 3)],
+    },
     {
       name: "three totals computed in three passes",
       code: `

@@ -119,10 +119,98 @@ tester.run("prefer-join", rule("prefer-join"), {
       `,
     },
     {
+      name: "a search of a collection the row selects, or of a collection by membership in the row's",
+      code: `
+        for (const name of names) {
+          const changed = [...next[name]].filter(([key, row]) => before?.[name].get(key) !== row);
+        }
+        const missing = cases.map(({ covered }) => expected.filter((theme) => !covered.has(theme)));
+        const tagged = posts.map((post) => tags.filter((tag) => post.tagIds.includes(tag.id)));
+      `,
+    },
+    {
       name: "a lookup helper, which is not itself a pass over a collection",
       code: `
         function productOf(line) {
           return products.find((product) => product.id === line.productId);
+        }
+      `,
+    },
+    {
+      name: "a pass over a small fixed list: a literal, or the keys of a constant",
+      code: `
+        for (const [title, training] of [["Training", true], ["Test", false]] as const) {
+          const own = rows.filter((row) => row.training === training);
+        }
+        const levels = ["high", "medium", "low"] as const;
+        const byLevel = levels.map((level) => candidates.filter((c) => c.level === level));
+        const SPLITS: Record<Split, { title: string }> = { a: { title: "A" }, b: { title: "B" } };
+        for (const [split, { title }] of Object.entries(SPLITS)) {
+          report(title, run.cases.filter((entry) => entry.split === split));
+        }
+      `,
+    },
+    {
+      name: "a pass over the keys of an imported constant",
+      code: `
+        import { THEMES } from "./themes";
+        const perTheme = Object.keys(THEMES).flatMap((theme) =>
+          refer.filter((item) => item.function === theme),
+        );
+      `,
+    },
+    {
+      name: "code that runs in a browser page, where the library cannot be imported",
+      code: `
+        const points = await paragraph.evaluate((element) =>
+          offsets.map((at) => nodes.find((node) => node.start === at)),
+        );
+        await page.$$eval("p", (paragraphs) =>
+          paragraphs.map((p) => marks.filter((mark) => mark.id === p.id)),
+        );
+        await page.waitForFunction(() => {
+          for (const line of lines) for (const box of boxes) if (box.top === line.top) return true;
+        });
+      `,
+    },
+    {
+      name: "a Map filled outside any pass over a collection: a cache, not an index",
+      code: `
+        const texts = new Map<string, string>();
+        yield* Effect.forEach(paths, (path) => Effect.gen(function* () {
+          texts.set(path, yield* readFile(path));
+        }));
+        const links = paths.flatMap((path) => linksOf(texts.get(path)));
+        const sizes = new Map<string, number>();
+        function sizeOf(file: string) {
+          if (!sizes.has(file)) sizes.set(file, statSync(file).size);
+          return sizes.get(file);
+        }
+        const total = files.map((file) => sizes.get(file.path));
+      `,
+    },
+    {
+      name: "totals kept per key in one pass and read in another: an accumulator, not an index",
+      code: `
+        const votes = new Map<string, number[]>();
+        for (const answer of answers) {
+          const row = votes.get(answer.function) ?? [0, 0, 0, 0];
+          votes.set(answer.function, row.map((sum, i) => sum + answer.votes[i]));
+        }
+        const totals = orders.map((order) => order.reduce((sum, name, i) => sum + (votes.get(name)?.[i] ?? 0), 0));
+      `,
+    },
+    {
+      name: "a scan that carries a state from row to row and branches on it",
+      code: `
+        let offset = 0;
+        let fence: string | null = null;
+        for (const line of lines) {
+          const onLine = comments.filter((c) => c.start >= offset && c.start < offset + line.length);
+          if (fence) for (const comment of onLine) fenced.add(comment.start);
+          const marker = line.match(/^(\`{3,})/u)?.[1];
+          if (marker) fence = fence === marker ? null : marker;
+          offset += line.length;
         }
       `,
     },
@@ -176,6 +264,24 @@ tester.run("prefer-join", rule("prefer-join"), {
       ],
     },
     {
+      name: "a pass over an array spread from a collection is not over a fixed list",
+      code: `
+        const rows = [...byId.values()].map((row) => statistics.find((s) => s.id === row.id));
+      `,
+      errors: [scan("statistics", "[...byId.values()]", "find", "leftJoin")],
+    },
+    {
+      name: "a total kept across rows is not a state the scan branches on",
+      code: `
+        let total = 0;
+        for (const line of lines) {
+          total += products.find((product) => product.id === line.productId)?.price ?? 0;
+          if (line.qty > 1) total += 1;
+        }
+      `,
+      errors: [scan("products", "lines", "find", "leftJoin")],
+    },
+    {
       name: "a destructured row and collections reached through an object",
       code: `
         const located = data.fragments.map(({ start, end, id }) => ({
@@ -198,6 +304,27 @@ tester.run("prefer-join", rule("prefer-join"), {
         scan("orders", "users", "find", "semiJoin"),
         scan("sessions", "users", "some", "antiJoin"),
         index("byId", "lines", "semiJoin"),
+      ],
+    },
+    {
+      name: "a match asserted with ! or a throw: a joinOne, which keeps the error loud",
+      code: `
+        const views = fragments.map((fragment) => {
+          const block = blocks.find((b) => b.id === fragment.blockId)!;
+          return { fragment, block };
+        });
+        for (const bookmark of bookmarks) {
+          const match = children.find((c) => bookmark.start >= c.start && bookmark.end <= c.end);
+          if (!match) throw new Error("the bookmark crosses questions");
+          bookmark.blockId = match.id;
+        }
+        const statuses = new Map(checked.map((status) => [status.label, status]));
+        const sealed = cases.map((item) => ({ ...item, status: statuses.get(item.label)! }));
+      `,
+      errors: [
+        { messageId: "asserted", data: { search: "blocks.find(…)", outer: "fragments" } },
+        { messageId: "asserted", data: { search: "children.find(…)", outer: "bookmarks" } },
+        { messageId: "asserted", data: { search: "statuses.get(…)", outer: "cases" } },
       ],
     },
     {
@@ -243,13 +370,30 @@ tester.run("prefer-join", rule("prefer-join"), {
       errors: [index("byCustomer", "customers", "joinMany")],
     },
     {
-      name: "an index filled entry by entry in one pass and read in another",
+      name: "an index filled entry by entry in one pass and read in another holds many rows per key",
       code: `
         const byQuestion = new Map(questions.map((question) => [question.id, []]));
         for (const content of contents) byQuestion.get(content.questionId)!.push(content);
         const projected = questions.map((question) => project(question, byQuestion.get(question.id)!));
       `,
-      errors: [index("byQuestion", "questions", "leftJoin")],
+      errors: [index("byQuestion", "questions", "joinMany")],
+    },
+    {
+      name: "an index that collects rows per key, reading and rewriting each entry, holds many rows",
+      code: `
+        const byTarget = new Map<string, Annotation[]>();
+        for (const annotation of annotations) {
+          const group = byTarget.get(annotation.target) ?? [];
+          group.push(annotation);
+          byTarget.set(annotation.target, group);
+        }
+        const members = new Map<string, string[]>();
+        for (const question of questions)
+          members.set(question.groupId, [...(members.get(question.groupId) ?? []), question.id]);
+        const views = fragments.map((fragment) => byTarget.get(fragment.id) ?? []);
+        const numbers = groups.map((group) => members.get(group.id)?.length);
+      `,
+      errors: [index("byTarget", "fragments", "joinMany"), index("members", "groups", "joinMany")],
     },
     {
       name: "one index read twice in a pass is reported once",

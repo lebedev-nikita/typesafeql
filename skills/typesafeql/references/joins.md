@@ -2,16 +2,20 @@
 
 ## Pick the join
 
-| Operator    | Rows out                                    | A row without a match | What it adds under the alias         |
-| ----------- | ------------------------------------------- | --------------------- | ------------------------------------ |
-| `join`      | one per match                               | dropped               | the matching row                     |
-| `leftJoin`  | one per match                               | kept once             | the matching row, or `null`          |
-| `joinMany`  | exactly one per row                         | kept                  | the array of matches, `[]` when none |
-| `semiJoin`  | the rows that have a match, unchanged, once | dropped               | nothing                              |
-| `antiJoin`  | the rows that have no match, unchanged      | kept                  | nothing                              |
-| `crossJoin` | one per element of the source               | not applicable        | the element                          |
+| Operator        | Rows out                                    | A row without a match | What it adds under the alias         |
+| --------------- | ------------------------------------------- | --------------------- | ------------------------------------ |
+| `join`          | one per match                               | dropped               | the matching row                     |
+| `leftJoin`      | one per match                               | kept once             | the matching row, or `null`          |
+| `joinMany`      | exactly one per row                         | kept                  | the array of matches, `[]` when none |
+| `joinOne`       | exactly one per row                         | kept, with `null`     | the match if only one, else `null`   |
+| `joinOneUnsafe` | exactly one per row                         | throws a `RangeError` | the matching row; several also throw |
+| `zip`           | one per row, matched by position            | kept                  | the element, `null` past the end     |
+| `zipUnsafe`     | one per row, matched by position            | throws past the end   | the element at the same position     |
+| `semiJoin`      | the rows that have a match, unchanged, once | dropped               | nothing                              |
+| `antiJoin`      | the rows that have no match, unchanged      | kept                  | nothing                              |
+| `crossJoin`     | one per element of the source               | not applicable        | the element                          |
 
-`join`, `leftJoin` and `joinMany` take a sources object `{ alias: source }` and then either two key
+`join`, `leftJoin`, `joinMany`, `joinOne` and `joinOneUnsafe` take a sources object `{ alias: source }` and then either two key
 selectors, `(row) => key` and `(other) => key`, or one predicate `(row, other) => boolean`.
 `semiJoin` and `antiJoin` take the source bare, with no alias, and work on rows of any type. A
 source is any iterable: an array, a `Set`, another query. Iterating a `Map` gives `[key, value]`
@@ -44,6 +48,27 @@ Use `leftJoin` to keep lines whose product is missing and `join` to drop them; `
 `product` without `| null`, which a `where` after a `leftJoin` does not. Where `Map.get` returned
 the last of several products with one id, the join gives one row per product: make the joined key
 unique first, or use `joinMany`.
+
+When the code asserted the match, `productsById.get(line.productId)!`, a missing product was an
+error, and `join` would turn it into a silently dropped line. Use `joinOneUnsafe`: it types
+`product` without `| null` and throws a `RangeError` naming the key on a line with no product or
+several. `joinOne` gives such a line `null` instead, once, where `leftJoin` repeats it per match:
+
+```ts
+import { from } from "typesafeql";
+
+declare const products: readonly { id: number; name: string }[];
+declare const lines: readonly { productId: number; qty: number }[];
+
+const named = from(lines)
+  .joinOneUnsafe(
+    { product: products },
+    (line) => line.productId,
+    (product) => product.id,
+  )
+  .select(({ product, qty }) => ({ name: product.name, qty }))
+  .toArray();
+```
 
 ## Name every side of a multi-way join
 
@@ -207,4 +232,44 @@ const postTags = from(posts)
 // [{ id: 1, tag: "ts" }, { id: 1, tag: "sql" }]
 ```
 
+One `crossJoin` per level flattens deeper nesting, every row keeping the columns of its parents,
+where nested `flatMap`s would copy them by hand:
+`from(dossiers).crossJoin({ document: (d) => d.documents }).crossJoin({ fragment: (r) => r.document.fragments })`.
+
 A plain source pairs every row with every element: `from({ size: sizes }).crossJoin({ color: colors })`.
+For unordered pairs of one collection, each pair once, number the rows and join them to themselves:
+
+```ts
+import { from, rowNumber } from "typesafeql";
+
+const items = [{ name: "a" }, { name: "b" }, { name: "c" }];
+
+const numbered = from(items).window({ i: rowNumber() });
+const pairs = numbered
+  .crossJoin({ other: numbered })
+  .where((pair) => pair.i < pair.other.i)
+  .select((pair) => [pair.name, pair.other.name])
+  .toArray();
+// [["a", "b"], ["a", "c"], ["b", "c"]]
+```
+
+## Match two lists by position with zip
+
+`zip({ alias: source })` pairs each row with the element at the same position, as a join on the
+ordinal. Every row stays, with `null` under the alias once the source has run out, typed so, and
+the source's elements past the last row are ignored; add `.notNull(alias)` to stop at the shorter
+side. `zipUnsafe` throws a `RangeError` when the lengths differ instead, and types the element
+without `null`:
+
+```ts
+import { from } from "typesafeql";
+
+const first = [{ answer: "a1" }, { answer: "a2" }];
+const second = [{ verdict: "yes" }, { verdict: "no" }];
+
+const compared = from(first)
+  .zip({ reread: second })
+  .select((row) => [row.answer, row.reread?.verdict ?? null])
+  .toArray();
+// [["a1", "yes"], ["a2", "no"]]
+```

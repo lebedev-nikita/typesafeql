@@ -49,9 +49,10 @@ function matcher<L, R>(rights: readonly R[], [on, rightKey]: Condition<L, R>): M
 
 /**
  * What a join yields for a left row: `inner` a row per match, `left` also a row with `null` for no
- * match, `many` one row with the array of matches.
+ * match, `many` one row with the array of matches, `one` one row with its only match or `null`
+ * for none or several, `oneUnsafe` the same throwing instead of giving `null`.
  */
-export type JoinMode = "inner" | "left" | "many";
+export type JoinMode = "inner" | "left" | "many" | "one" | "oneUnsafe";
 
 /** Adds the matching right rows to every left row under the alias. */
 export function* joined<L, R>(
@@ -67,6 +68,11 @@ export function* joined<L, R>(
     rights ??= [...right];
     matches ??= matcher(rights, condition);
     const found = matches(row);
+    if (found.length !== 1 && (mode === "one" || mode === "oneUnsafe")) {
+      if (mode === "oneUnsafe") throw notOne(alias, found.length, row, condition);
+      yield withColumn(row, alias, null);
+      continue;
+    }
     if (mode === "many")
       yield withColumn(
         row,
@@ -75,6 +81,33 @@ export function* joined<L, R>(
       );
     else if (found.length > 0) for (const i of found) yield withColumn(row, alias, rights[i]);
     else if (mode === "left") yield withColumn(row, alias, null);
+  }
+}
+
+/** The error of `joinOneUnsafe` for a row with `count` matches, naming the key when there is one. */
+function notOne<L, R>(
+  alias: string,
+  count: number,
+  row: L,
+  [on, rightKey]: Condition<L, R>,
+): RangeError {
+  const what =
+    rightKey === undefined ? "a row" : `the key ${showKey((on as (row: L) => unknown)(row))}`;
+  return new RangeError(
+    `joinOneUnsafe: ${count} rows of "${alias}" match ${what}, exactly one is needed`,
+  );
+}
+
+/** A key for an error message: JSON where it can be, bigints as literals. */
+function showKey(key: unknown): string {
+  if (typeof key === "bigint") return `${key}n`;
+  try {
+    const json = JSON.stringify(key, (_, value: unknown) =>
+      typeof value === "bigint" ? `${value}n` : value,
+    ) as string | undefined;
+    return json ?? String(key);
+  } catch {
+    return String(key);
   }
 }
 
@@ -137,5 +170,41 @@ export function* crossJoined<L>(
   for (const row of left) {
     const elements = typeof source === "function" ? source(row) : (others ??= [...source]);
     for (const other of elements) yield withColumn(row, alias, other);
+  }
+}
+
+/**
+ * What `zip` does when the two sides differ in length: `pad` keeps every row, with `null` once
+ * the source has run out, and ignores the source's elements past the last row; `unsafe` throws.
+ */
+export type ZipMode = "pad" | "unsafe";
+
+/** Pairs every left row with the element of the source at the same position. */
+export function* zipped<L>(
+  left: Iterable<L>,
+  alias: string,
+  right: Iterable<unknown>,
+  mode: ZipMode,
+): Generator<object> {
+  let others: Iterator<unknown> | undefined;
+  let count = 0;
+  try {
+    for (const row of left) {
+      others ??= right[Symbol.iterator]();
+      const other = others.next();
+      if (other.done && mode === "unsafe")
+        throw new RangeError(
+          `zipUnsafe: "${alias}" ran out after ${count} elements, before the rows of the query`,
+        );
+      yield withColumn(row, alias, other.done ? null : other.value);
+      count++;
+    }
+    others ??= right[Symbol.iterator]();
+    if (mode === "unsafe" && !others.next().done)
+      throw new RangeError(
+        `zipUnsafe: "${alias}" has more elements than the ${count} rows of the query`,
+      );
+  } finally {
+    others?.return?.();
   }
 }

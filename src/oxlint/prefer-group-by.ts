@@ -1,7 +1,9 @@
 import type { Context, ESTree, Rule, Variable } from "@oxlint/plugins";
 
 import {
+  collectsRows,
   entryRead,
+  inBrowserPage,
   inside,
   iterationsOf,
   keyExpression,
@@ -18,39 +20,11 @@ import {
 
 const ARITHMETIC = new Set(["+=", "-=", "*=", "/=", "%=", "**="]);
 
-const CONTAINERS = new Set(["Map", "Set", "WeakMap", "WeakSet", "Array"]);
-
 /** The pass whose rows give the key, looking outwards from `node`. */
 function passKeyedBy(node: Node, key: Node, context: Context): Iteration | null {
   for (const pass of iterationsOf(node, context))
     if (mentions(keyExpression(key, pass, context), pass.rows)) return pass;
   return null;
-}
-
-/** Whether an expression makes a container: an array literal, `new Map()`, `new Set()`. */
-function isContainer(expression: Node): boolean {
-  if (expression.type === "ArrayExpression") return true;
-  if (expression.type !== "NewExpression") return false;
-  return expression.callee.type === "Identifier" && CONTAINERS.has(expression.callee.name);
-}
-
-/** Every expression assigned to a variable: its initializer and later writes. */
-function valuesOf(variable: Variable): Node[] {
-  return variable.references.flatMap(({ writeExpr }) => (writeExpr ? [writeExpr] : []));
-}
-
-/**
- * Whether the value an entry starts from or is replaced by is a container: rows collected, or an
- * index nested in an index, rather than a total.
- */
-function collectsRows(value: Node, context: Context, seen = new Set<Variable>()): boolean {
-  const expression = unwrap(value);
-  if (isContainer(expression)) return true;
-  if (expression.type === "LogicalExpression") return collectsRows(expression.right, context, seen);
-  const variable = resolve(expression, context);
-  if (variable === null || seen.has(variable)) return false;
-  seen.add(variable);
-  return valuesOf(variable).some((written) => collectsRows(written, context, seen));
 }
 
 /** Whether `parent` continues the member chain or the cast that `child` starts: `child.x`, `child!`. */
@@ -131,13 +105,13 @@ export const preferGroupBy: Rule = {
     schema: [],
     messages: {
       accumulate:
-        "This pass over `{{rows}}` keeps totals per key by hand. Use typesafeql: `from({{rows}}).groupBy(…).agg({ … })` for rows, or `.agg(byKey(…))` or `.agg(record(…))` for a Map or an object of totals.",
+        "This pass over `{{rows}}` keeps totals per key by hand. Use typesafeql: `from({{rows}}).groupBy(…).agg({ … })` for rows, or `.agg(byKey(…))` or `.agg(recordUnsafe(…))` for a Map or an object of totals.",
     },
   },
   create(context) {
     const reported = new Set<Node>();
     const report = (node: Node, pass: Iteration): void => {
-      if (reported.has(pass.node)) return;
+      if (reported.has(pass.node) || inBrowserPage(node)) return;
       reported.add(pass.node);
       context.report({ node, messageId: "accumulate", data: { rows: show(pass.source, context) } });
     };

@@ -13,7 +13,7 @@ import {
   first,
   from,
   max,
-  record,
+  recordUnsafe,
   sum,
   derive,
   denseRank,
@@ -145,15 +145,15 @@ type VerdictRow = {
 };
 expectType<VerdictRow[]>()(verdicts.toArray());
 
-const tally = record(VERDICTS, (row: VerdictRow) => row.verdict, count());
+const tally = recordUnsafe(VERDICTS, (row: VerdictRow) => row.verdict, count());
 const scores = verdicts.agg({
   total: tally,
-  byParameter: record(PARAMETERS, (row) => row.parameter, tally),
+  byParameter: recordUnsafe(PARAMETERS, (row) => row.parameter, tally),
   byFunction: byKey((row) => row.answer.function, tally),
   byValue: byKey((row) => known(row.answer, row.parameter), tally),
   byPlace: byKey(
     (row) => place(row.answer),
-    record(PARAMETERS, (row) => row.parameter, tally),
+    recordUnsafe(PARAMETERS, (row) => row.parameter, tally),
   ),
   mistakes: filter(
     (row) => row.verdict === "wrong",

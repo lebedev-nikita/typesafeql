@@ -5,6 +5,16 @@ const accumulate = (rows: string) => ({ messageId: "accumulate", data: { rows } 
 tester.run("prefer-group-by", rule("prefer-group-by"), {
   valid: [
     {
+      name: "code that runs in a browser page",
+      code: `
+        await page.evaluate(() => {
+          const counts = new Map();
+          for (const node of nodes) counts.set(node.tagName, (counts.get(node.tagName) ?? 0) + 1);
+          return [...counts];
+        });
+      `,
+    },
+    {
       name: "grouping rows into arrays, which Map.groupBy already does",
       code: `
         for (const row of rows) groups.set(row.team, [...(groups.get(row.team) ?? []), row]);

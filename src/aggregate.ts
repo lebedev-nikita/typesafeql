@@ -1,6 +1,6 @@
 import type { column } from "./brand.ts";
 import { KeyMap } from "./keys.ts";
-import { compare, type Orderable } from "./order.ts";
+import { compare, comparator, type OrderKey, type Orderable } from "./order.ts";
 
 /**
  * How to fold rows into a value, the contract of every aggregate:
@@ -161,21 +161,45 @@ export function max<Row, V extends Orderable>(
 /** No row seen yet; distinct from every row, `null` and `undefined` included. */
 const none: unique symbol = Symbol("none");
 
-/** The first row (SQL `FIRST_VALUE` over a frame). `null` over no rows. */
-export function first<Row>(): Aggregate<Row, Row | null> {
+/**
+ * The first row (SQL `FIRST_VALUE` over a frame), or with sort keys the first row in that order,
+ * as `orderBy` sorts: the row of the least key, `first(desc(key))` the row of the greatest (an
+ * argmin or argmax). Ties keep input order, so the earliest of equal rows wins. `null` over no rows.
+ */
+export function first<Row>(...keys: OrderKey<Row>[]): Aggregate<Row, Row | null> {
+  const compare = comparator(keys);
+  return pick((row, best) => compare(row, best) < 0);
+}
+
+/**
+ * The last row (SQL `LAST_VALUE` over a frame), or with sort keys the last row in that order, as
+ * `orderBy` sorts: the row of the greatest key. Ties keep input order, so the latest of equal rows
+ * wins. `null` over no rows.
+ */
+export function last<Row>(...keys: OrderKey<Row>[]): Aggregate<Row, Row | null> {
+  const compare = comparator(keys);
+  return pick((row, best) => compare(row, best) >= 0);
+}
+
+/** The row that replaces every earlier best it `beats`. */
+function pick<Row>(beats: (row: Row, best: Row) => boolean): Aggregate<Row, Row | null> {
   return aggregate({
     init: (): Row | typeof none => none,
-    step: (seen, row: Row) => (seen === none ? row : seen),
-    done: (seen) => (seen === none ? null : seen),
+    step: (best, row: Row) => (best === none || beats(row, best) ? row : best),
+    done: (best) => (best === none ? null : best),
   });
 }
 
-/** The last row (SQL `LAST_VALUE` over a frame). `null` over no rows. */
-export function last<Row>(): Aggregate<Row, Row | null> {
+/**
+ * The last value that is neither `null` nor `undefined` (SQL `LAST_VALUE(value) IGNORE NULLS`).
+ * Over a frame open at the start, `[-Infinity, 0]`, it carries the last present value forward to
+ * the rows that have none. `null` over no such value.
+ */
+export function lastValue<Row, V>(value: (row: Row) => V): Aggregate<Row, NonNullable<V> | null> {
   return aggregate({
-    init: (): Row | typeof none => none,
-    step: (_, row: Row) => row,
-    done: (seen) => (seen === none ? null : seen),
+    init: (): NonNullable<V> | null => null,
+    step: (seen, row: Row) => value(row) ?? seen,
+    done: (seen) => seen,
   });
 }
 
@@ -194,6 +218,24 @@ export function array<Row>(value?: (row: Row) => unknown): Aggregate<Row, unknow
     },
     // A copy, so that later steps of a growing frame do not change a result already handed out.
     done: (values) => values.slice(),
+  });
+}
+
+/**
+ * The strings of the rows joined in order with a separator, `""` by default, skipping `null` and
+ * `undefined` (SQL `STRING_AGG`). `""` over no values.
+ */
+export function concat<Row>(
+  value: (row: Row) => string | null | undefined,
+  separator = "",
+): Aggregate<Row, string> {
+  return aggregate({
+    init: (): string | null => null,
+    step: (text, row: Row) => {
+      const v = value(row);
+      return v == null ? text : text === null ? v : text + separator + v;
+    },
+    done: (text) => text ?? "",
   });
 }
 
@@ -278,9 +320,9 @@ export function byKey<Row, K, Out>(
  * Group the rows by a key from a known domain and fold each group with an aggregate or a spec,
  * into a plain object with every key of the domain, in domain order. A key without rows still
  * gets the aggregate's empty result (`count` 0, `array` []). A row whose key is outside the
- * domain throws.
+ * domain throws a `RangeError`, hence the `Unsafe`; for keys that may fall outside, use `byKey`.
  */
-export function record<Row, const D extends PropertyKey, Out>(
+export function recordUnsafe<Row, const D extends PropertyKey, Out>(
   domain: readonly D[],
   key: (row: Row) => NoInfer<D>,
   spec: Spec<Row, Out>,
@@ -292,7 +334,7 @@ export function record<Row, const D extends PropertyKey, Out>(
       const k = key(row);
       if (!cells.has(k))
         throw new RangeError(
-          `record: the key ${show(k)} is not in the domain ${domain.map(show).join(", ")}`,
+          `recordUnsafe: the key ${show(k)} is not in the domain ${domain.map(show).join(", ")}`,
         );
       cells.set(k, step(cells.get(k), row));
       return cells;

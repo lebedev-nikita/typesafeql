@@ -9,6 +9,61 @@ describe("distinct", () => {
     expect(rows).toEqual([3, 1, 2]);
     expectTypeOf(rows).toEqualTypeOf<number[]>();
   });
+
+  const blocks = [
+    { questionId: "q1", position: 2, text: "b" },
+    { questionId: "q2", position: 1, text: "c" },
+    { questionId: "q1", position: 1, text: "a" },
+    { questionId: "q2", position: 1, text: "d" },
+  ];
+
+  test("by a column keeps the first row of each value, whole, in the current order", () => {
+    const rows = from(blocks)
+      .orderBy((block) => block.position)
+      .distinct("questionId")
+      .toArray();
+
+    expect(rows).toEqual([
+      { questionId: "q2", position: 1, text: "c" },
+      { questionId: "q1", position: 1, text: "a" },
+    ]);
+    expectTypeOf(rows).toEqualTypeOf<{ questionId: string; position: number; text: string }[]>();
+  });
+
+  test("by several columns keeps the first row of each combination", () => {
+    const rows = from(blocks)
+      .distinct("questionId", "position")
+      .select((block) => block.text)
+      .toArray();
+
+    expect(rows).toEqual(["b", "c", "a"]);
+  });
+
+  test("by a function keeps the first row of each key, keys compared structurally", () => {
+    const rows = from(blocks)
+      .distinct((block) => [block.questionId, block.position])
+      .select((block) => block.text)
+      .toArray();
+
+    expect(rows).toEqual(["b", "c", "a"]);
+  });
+
+  test("by a column that is not one is a compile error", () => {
+    // @ts-expect-error not a column of the rows
+    from(blocks).distinct("missing");
+  });
+
+  test("streams: it stops pulling once a limit has enough rows", () => {
+    const pulled: number[] = [];
+    const rows = from([1, 1, 2, 3])
+      .where((n) => pulled.push(n) > 0)
+      .distinct((n) => n)
+      .limit(2)
+      .toArray();
+
+    expect(rows).toEqual([1, 2]);
+    expect(pulled).toEqual([1, 1, 2]);
+  });
 });
 
 describe("structural keys", () => {

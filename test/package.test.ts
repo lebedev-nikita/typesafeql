@@ -35,6 +35,7 @@ describe("the built package", () => {
       "array",
       "avg",
       "byKey",
+      "concat",
       "count",
       "denseRank",
       "derive",
@@ -47,11 +48,12 @@ describe("the built package", () => {
       "fullJoin",
       "lag",
       "last",
+      "lastValue",
       "lead",
       "max",
       "min",
       "rank",
-      "record",
+      "recordUnsafe",
       "rowNumber",
       "some",
       "sum",
@@ -132,7 +134,9 @@ describe("the built lint plugin", () => {
           const total = lines.reduce((sum, line) => sum + line.qty, 0);
           const big = lines.filter((line) => line.qty > 10).length;
           const most = Math.max(...lines.map((line) => line.qty));
-          const steps = lines.map((line, index) => line.qty - (lines[index - 1]?.qty ?? 0));
+          const steps = lines.map((line, index) =>
+            lines[index - 1]?.productId === line.productId ? line.qty - lines[index - 1].qty : null,
+          );
           return { priced, perProduct, total, big, most, steps };
         }
       `,
