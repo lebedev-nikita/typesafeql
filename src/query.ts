@@ -2,10 +2,13 @@ import { Aggregate, byKey, compile, type Spec } from "./aggregate.ts";
 import {
   conditionOf,
   crossJoined,
+  splitOptions,
   joined,
   semiJoined,
   zipped,
+  type JoinArgs,
   type JoinMode,
+  type JoinOptions,
   type On,
   type ZipMode,
 } from "./join.ts";
@@ -14,11 +17,11 @@ import { comparator, type OrderKey } from "./order.ts";
 import { checkFrame, WindowFunction, windowed, type Over, type WindowColumns } from "./window.ts";
 import { single } from "./alias.ts";
 import type {
+  Aliased,
   BothRows,
   ElementOf,
   Joined,
   KeyColumns,
-  Many,
   Merge,
   NewAlias,
   Nullable,
@@ -115,8 +118,8 @@ export class Query<Row> implements Iterable<Row> {
     sources: S & NewAlias<S, Row>,
     on: KeyColumns<Row, ElementOf<S[keyof S]>> & OneAlias<S>,
   ): Query<Simplify<Row & Joined<S>>>;
-  join(sources: Sources, ...on: On<Row, unknown>): Query<unknown> {
-    return this.#joined(sources, on, "inner");
+  join(sources: Sources, ...args: JoinArgs<Row, unknown>): Query<unknown> {
+    return this.#joined(sources, args, "inner");
   }
 
   /**
@@ -139,58 +142,73 @@ export class Query<Row> implements Iterable<Row> {
     sources: S & NewAlias<S, Row>,
     on: KeyColumns<Row, ElementOf<S[keyof S]>> & OneAlias<S>,
   ): Query<Simplify<Row & Nullable<Joined<S>>>>;
-  leftJoin(sources: Sources, ...on: On<Row, unknown>): Query<unknown> {
-    return this.#joined(sources, on, "left");
+  leftJoin(sources: Sources, ...args: JoinArgs<Row, unknown>): Query<unknown> {
+    return this.#joined(sources, args, "left");
   }
 
   /**
    * Like {@link Query.join}, but every row stays exactly once and gets the array of its matches
    * under the alias, in source order, empty when there are none. Each row gets an array of its own.
+   * With `{ select }` the array holds the value it selects from each match instead.
    */
-  joinMany<S extends Sources, const K, const R>(
+  joinMany<S extends Sources, const K, const R, V = ElementOf<S[keyof S]>>(
     this: Query<object>,
     sources: S & NewAlias<S, Row>,
     leftKey: (row: Row) => K,
     rightKey: OtherKey<ElementOf<S[keyof S]>, K, R> & OneAlias<S>,
-  ): Query<Simplify<Row & Many<Joined<S>>>>;
-  joinMany<S extends Sources, F extends (row: Row, other: ElementOf<S[keyof S]>) => unknown>(
+    options?: JoinOptions<ElementOf<S[keyof S]>, V>,
+  ): Query<Simplify<Row & Aliased<S, V[]>>>;
+  joinMany<
+    S extends Sources,
+    F extends (row: Row, other: ElementOf<S[keyof S]>) => unknown,
+    V = ElementOf<S[keyof S]>,
+  >(
     this: Query<object>,
     sources: S & NewAlias<S, Row>,
     on: F & OneAlias<S> & BothRows<F>,
-  ): Query<Simplify<Row & Many<Joined<S>>>>;
-  joinMany<S extends Sources>(
+    options?: JoinOptions<ElementOf<S[keyof S]>, V>,
+  ): Query<Simplify<Row & Aliased<S, V[]>>>;
+  joinMany<S extends Sources, V = ElementOf<S[keyof S]>>(
     this: Query<object>,
     sources: S & NewAlias<S, Row>,
     on: KeyColumns<Row, ElementOf<S[keyof S]>> & OneAlias<S>,
-  ): Query<Simplify<Row & Many<Joined<S>>>>;
-  joinMany(sources: Sources, ...on: On<Row, unknown>): Query<unknown> {
-    return this.#joined(sources, on, "many");
+    options?: JoinOptions<ElementOf<S[keyof S]>, V>,
+  ): Query<Simplify<Row & Aliased<S, V[]>>>;
+  joinMany(sources: Sources, ...args: JoinArgs<Row, unknown>): Query<unknown> {
+    return this.#joined(sources, args, "many");
   }
 
   /**
    * Like {@link Query.join}, but every row comes exactly once, with its match under the alias when
    * it has exactly one, and `null` when it has none or several. Unlike {@link Query.leftJoin}, a
    * duplicated key never multiplies a row. Never throws; {@link Query.joinOneUnsafe} throws instead
-   * of giving `null`.
+   * of giving `null`. With `{ select }` the column holds the value it selects from the match.
    */
-  joinOne<S extends Sources, const K, const R>(
+  joinOne<S extends Sources, const K, const R, V = ElementOf<S[keyof S]>>(
     this: Query<object>,
     sources: S & NewAlias<S, Row>,
     leftKey: (row: Row) => K,
     rightKey: OtherKey<ElementOf<S[keyof S]>, K, R> & OneAlias<S>,
-  ): Query<Simplify<Row & Nullable<Joined<S>>>>;
-  joinOne<S extends Sources, F extends (row: Row, other: ElementOf<S[keyof S]>) => unknown>(
+    options?: JoinOptions<ElementOf<S[keyof S]>, V>,
+  ): Query<Simplify<Row & Aliased<S, V | null>>>;
+  joinOne<
+    S extends Sources,
+    F extends (row: Row, other: ElementOf<S[keyof S]>) => unknown,
+    V = ElementOf<S[keyof S]>,
+  >(
     this: Query<object>,
     sources: S & NewAlias<S, Row>,
     on: F & OneAlias<S> & BothRows<F>,
-  ): Query<Simplify<Row & Nullable<Joined<S>>>>;
-  joinOne<S extends Sources>(
+    options?: JoinOptions<ElementOf<S[keyof S]>, V>,
+  ): Query<Simplify<Row & Aliased<S, V | null>>>;
+  joinOne<S extends Sources, V = ElementOf<S[keyof S]>>(
     this: Query<object>,
     sources: S & NewAlias<S, Row>,
     on: KeyColumns<Row, ElementOf<S[keyof S]>> & OneAlias<S>,
-  ): Query<Simplify<Row & Nullable<Joined<S>>>>;
-  joinOne(sources: Sources, ...on: On<Row, unknown>): Query<unknown> {
-    return this.#joined(sources, on, "one");
+    options?: JoinOptions<ElementOf<S[keyof S]>, V>,
+  ): Query<Simplify<Row & Aliased<S, V | null>>>;
+  joinOne(sources: Sources, ...args: JoinArgs<Row, unknown>): Query<unknown> {
+    return this.#joined(sources, args, "one");
   }
 
   /**
@@ -199,24 +217,31 @@ export class Query<Row> implements Iterable<Row> {
    * match is typed without `null`. Use it where a lookup asserted the match, `index.get(key)!`, so
    * that missing or duplicated data still fails loudly instead of dropping or multiplying rows.
    */
-  joinOneUnsafe<S extends Sources, const K, const R>(
+  joinOneUnsafe<S extends Sources, const K, const R, V = ElementOf<S[keyof S]>>(
     this: Query<object>,
     sources: S & NewAlias<S, Row>,
     leftKey: (row: Row) => K,
     rightKey: OtherKey<ElementOf<S[keyof S]>, K, R> & OneAlias<S>,
-  ): Query<Simplify<Row & Joined<S>>>;
-  joinOneUnsafe<S extends Sources, F extends (row: Row, other: ElementOf<S[keyof S]>) => unknown>(
+    options?: JoinOptions<ElementOf<S[keyof S]>, V>,
+  ): Query<Simplify<Row & Aliased<S, V>>>;
+  joinOneUnsafe<
+    S extends Sources,
+    F extends (row: Row, other: ElementOf<S[keyof S]>) => unknown,
+    V = ElementOf<S[keyof S]>,
+  >(
     this: Query<object>,
     sources: S & NewAlias<S, Row>,
     on: F & OneAlias<S> & BothRows<F>,
-  ): Query<Simplify<Row & Joined<S>>>;
-  joinOneUnsafe<S extends Sources>(
+    options?: JoinOptions<ElementOf<S[keyof S]>, V>,
+  ): Query<Simplify<Row & Aliased<S, V>>>;
+  joinOneUnsafe<S extends Sources, V = ElementOf<S[keyof S]>>(
     this: Query<object>,
     sources: S & NewAlias<S, Row>,
     on: KeyColumns<Row, ElementOf<S[keyof S]>> & OneAlias<S>,
-  ): Query<Simplify<Row & Joined<S>>>;
-  joinOneUnsafe(sources: Sources, ...on: On<Row, unknown>): Query<unknown> {
-    return this.#joined(sources, on, "oneUnsafe");
+    options?: JoinOptions<ElementOf<S[keyof S]>, V>,
+  ): Query<Simplify<Row & Aliased<S, V>>>;
+  joinOneUnsafe(sources: Sources, ...args: JoinArgs<Row, unknown>): Query<unknown> {
+    return this.#joined(sources, args, "oneUnsafe");
   }
 
   /**
@@ -312,10 +337,11 @@ export class Query<Row> implements Iterable<Row> {
     return new Query(() => zipped(this, alias, right, mode));
   }
 
-  #joined(sources: Sources, on: On<Row, unknown>, mode: JoinMode): Query<unknown> {
+  #joined(sources: Sources, args: JoinArgs<Row, unknown>, mode: JoinMode): Query<unknown> {
     const [alias, right] = single(sources);
+    const { on, select } = splitOptions(args);
     const condition = conditionOf(on);
-    return new Query(() => joined(this, alias, right, condition, mode));
+    return new Query(() => joined(this, alias, right, condition, mode, select));
   }
 
   /**

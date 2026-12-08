@@ -29,6 +29,35 @@ export type Columns = PropertyKey | object;
 /** The condition as the join methods take it: key selectors, a predicate, or column names. */
 export type On<L, R> = Condition<L, R> | readonly [columns: Columns];
 
+/** What `joinMany`, `joinOne` and `joinOneUnsafe` take after the condition. */
+export type JoinOptions<R, V> = {
+  /** The value of each match to put under the alias instead of the match. */
+  readonly select?: (other: R) => V;
+};
+
+/** The arguments after the sources: a condition, then options. */
+export type JoinArgs<L, R> =
+  | readonly [
+      leftKey: (row: L) => unknown,
+      rightKey: (other: R) => unknown,
+      options?: JoinOptions<R, unknown> | undefined,
+    ]
+  | readonly [
+      on: ((row: L, other: R) => unknown) | Columns,
+      options?: JoinOptions<R, unknown> | undefined,
+    ];
+
+/** The condition and the selection of join arguments: two functions first are key selectors. */
+export function splitOptions<L, R>(
+  args: JoinArgs<L, R>,
+): { on: On<L, R>; select: ((other: R) => unknown) | undefined } {
+  const [first, second, third] = args;
+  if (typeof first === "function" && typeof second === "function")
+    return { on: [first as (row: L) => unknown, second], select: third?.select };
+  const options = second as JoinOptions<R, unknown> | undefined;
+  return { on: [first] as On<L, R>, select: options?.select };
+}
+
 /** The condition of a join, column names turned into key selectors; throws on a malformed one. */
 export function conditionOf<L, R>(on: On<L, R>): Condition<L, R> {
   const [columns] = on;
@@ -101,6 +130,7 @@ export function* joined<L, R>(
   right: Iterable<R>,
   condition: Condition<L, R>,
   mode: JoinMode,
+  select: (other: R) => unknown = (other) => other,
 ): Generator<object> {
   let rights: readonly R[] | undefined;
   let matches: Matches<L> | undefined;
@@ -117,9 +147,10 @@ export function* joined<L, R>(
       yield withColumn(
         row,
         alias,
-        found.map((i) => rights![i]),
+        found.map((i) => select(rights![i]!)),
       );
-    else if (found.length > 0) for (const i of found) yield withColumn(row, alias, rights[i]);
+    else if (found.length > 0)
+      for (const i of found) yield withColumn(row, alias, select(rights[i]!));
     else if (mode === "left") yield withColumn(row, alias, null);
   }
 }

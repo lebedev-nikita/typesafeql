@@ -16,8 +16,8 @@ export type ElementOf<X> =
 /** One row of named sources: each alias holds an element of its source. */
 export type Joined<S> = { [A in keyof S]: ElementOf<S[A]> };
 
-/** Every column holds an array, as the matches of `joinMany`. */
-export type Many<T> = { [K in keyof T]: T[K][] };
+/** The one column of a join, named by the alias of `S`, holding `V`. */
+export type Aliased<S, V> = { [A in keyof S]: V };
 
 /** Every column may be `null`, as the unmatched side of an outer join. */
 export type Nullable<T> = { [K in keyof T]: T[K] | null };
