@@ -3,13 +3,13 @@
   "baseline": "3b6560726c58f64d0bc82acf0672cd03ba2bf0dd",
   "items": {
     "skill:skills/typesafeql/SKILL.md": {
-      "fingerprint": "81623ab9badb273295c82f314a37eac0cf990dc7ae961979ab5b6051eda4f74b",
+      "fingerprint": "d6a4dedb4c9f0095140e747e579ce477bbe7ad18341af46fc2df1c7c00e11465",
       "snapshot": {
-        "skills/typesafeql/SKILL.md": "2304e3dc30452c6589042e9ddf00c5ea66cf5ad0fa481f28059a040c368acdd9",
+        "skills/typesafeql/SKILL.md": "bd7c5b16710a898fff3f6a2ac58701c96705e19544abf8b828abbd7655f19645",
         "skills/typesafeql/references/aggregates.md": "b6bf8c3049689c4dd0ffbf0180e8fbdcfb8ad00c2c70b5bf955ccf5faf2c7f85",
         "skills/typesafeql/references/diffs.md": "1587cd2bf96950fd1ba2beb06d388b5c45c453e7171353e81bf04746c6c7574c",
         "skills/typesafeql/references/joins.md": "b97504a1e8f2d1c1b383b75444c72fb73d888ccf4a634aa65cbab338893484fd",
-        "skills/typesafeql/references/lint.md": "1626e95bcd6ea2366ed6daf8a0cf5a636f07379c8ed5e58cd9e899c583bb79a8",
+        "skills/typesafeql/references/lint.md": "7da9894c88fe1f73ac83a76a80fde7ef0045771f66eeed1af16332dba2fd5eb5",
         "skills/typesafeql/references/windows.md": "0b78d41b5c72178d2495760edf2221fcd8b03ab910540fb94ee0a028ff0984c5",
         "src/aggregate.ts": "37acdcabfe2d52f9bd7822308f15cf688d77a3ebfcfe62dbc12f40090c6034df",
         "src/alias.ts": "dd2402ab9c445f3f39dab94abcfd778a6b541edb12c2800bf6d389ee6833b8ff",
@@ -18,12 +18,12 @@
         "src/join.ts": "7adac0a4d9329ac09aab57e1c07a1a9e0dbc1b623f654ca063ba353c36b3b686",
         "src/keys.ts": "4314becc40f56d36bbc0f12443d03d1b33501250cba8e0a5c689fe30393c6125",
         "src/order.ts": "c106f44a776332a50c95ae8a9782c7346cac13b74318bd7536b3cf4aef97126e",
-        "src/oxlint/ast.ts": "c85328cd7945416e174802ccd44793a98a7b9c111adaea2f3f5d77c6775b68bc",
+        "src/oxlint/ast.ts": "64c097dc01906b0fdb1c6354b91ce03127182009e901074939c52749940aa45e",
         "src/oxlint/index.ts": "e6439aef4fbf21183d115d56f318004f68bdd43d0efd1dab790b9869ad60d627",
         "src/oxlint/prefer-agg.ts": "3751ef26356c9af16aad932a85669cf88fae929cba4954d7bbbb14e064df7e9a",
-        "src/oxlint/prefer-group-by.ts": "511ecbb47ce3ec3c134af23abd4e309905e96006ff74ded6dcaceaf97efdafca",
-        "src/oxlint/prefer-join.ts": "713f9749a0522aead5c16009d462ce4553e5b4c7f26cad8b3a828bccb555f263",
-        "src/oxlint/prefer-window.ts": "c9ce29088d5c33f8f908d90f57b6a55e57859b42a60e6ade6940aadbf1fc70e8",
+        "src/oxlint/prefer-group-by.ts": "25c0a7b96e914a4f88732564780e82e8925d1866ad2a4c417bac71ffb477f427",
+        "src/oxlint/prefer-join.ts": "304e33010f8aa2d43bbc56b035ba97b50d425a801ba8b2b12e30cb80c243be7a",
+        "src/oxlint/prefer-window.ts": "8cc566db42daf23b2d5751c59374b053c749e815c6b040407527af9c6992f770",
         "src/query.ts": "e48256230ac887b4bf55f3cdf2f10660c8e7e9a835d60a9cd3590f4a56b84c6e",
         "src/sources.ts": "2c56d9825e7392a58a2ec3d942aa541329a54b7746cc1fd0f579beff4b6df18d",
         "src/types.ts": "0b7a47aed57a95563a72f3b171e491fdb179ccb6ffe5e991fcd90ac001937f06",
@@ -31,24 +31,24 @@
         "test/examples.test.ts": "a868a337cc8d1f7440349061a6ab6b555acd35b3b718f94ba660740fc897c83e",
         "test/examples.types.ts": "70b75de507e46651525a0648577fc1eeb138121ce26f645fbc50ef2a22668d83"
       },
-      "head": "2ac4263b1125f72b61a15dc5af3f3ec649da3c36",
+      "head": "1663f0a38affb5f39190fcdb8cb0b3f1cd70b99a",
       "outcome": "updated",
-      "reason": "Batch 11 and release 0.2.1: prefer-join reports a search or nested loops only on a key equality among the && of the condition, leaves a split over a list of keys and a miss that throws the author's own error, and prefer-group-by skips keys from a fixed list of columns. Updated SKILL.md (fit list), joins.md (first match per key with distinct), lint.md (expected share, the narrowed criteria, stale disable comments); skill_spec.md (batch 11), versions 0.2.1 in domain_map.yaml, skill_tree.yaml and metadata.library_version. Evidence: 283 tests, vp check, fallow, intent maintainer validate, the joins.md example run against src/index.ts, the built plugin over the consumer's code (63 to 47 before its rewrite, 21 to 9 now, none new).",
+      "reason": "Batch 12 and release 0.2.2: prefer-group-by reports rows or state kept per glued key; prefer-join reports a row of another array at the pass's position (zip), advises joinMany for a read used as an array, and reports several indexes of one pass once; prefer-window reports the best rows of each group by a filter on the extreme or the first of a sort. Updated lint.md (message table, overrides for tests and rendering with the type-check caveat, the let/lastValue note), skill_spec.md (batch 12), versions 0.2.2 in domain_map.yaml, skill_tree.yaml and metadata.library_version. Evidence: 293 tests, vp check, fallow, intent maintainer validate, README samples, the built plugin over the consumer's committed code (45 to 49) and working tree (0 to 3).",
       "evidence": [
-        "Changed: skills/typesafeql/SKILL.md, skills/typesafeql/references/joins.md, skills/typesafeql/references/lint.md, src/oxlint/ast.ts, src/oxlint/prefer-group-by.ts, src/oxlint/prefer-join.ts at 2ac4263b1125f72b61a15dc5af3f3ec649da3c36"
+        "Changed: skills/typesafeql/SKILL.md, skills/typesafeql/references/lint.md, src/oxlint/ast.ts, src/oxlint/prefer-group-by.ts, src/oxlint/prefer-join.ts, src/oxlint/prefer-window.ts at 1663f0a38affb5f39190fcdb8cb0b3f1cd70b99a"
       ]
     },
     "planning:skills/_artifacts": {
-      "fingerprint": "ff2eca7051b40794a2e6266e0a232595f43b4205663faafd174e60472ac39346",
+      "fingerprint": "74c3062087feccd889c81dfc2823ce2ce2b29f23e63b6babc287700abf44bcf5",
       "snapshot": {
-        "skills/_artifacts/domain_map.yaml": "0d961beec511c437696cb120960c3c21520df7c0f3c4527c0710741b33cc7f66",
-        "skills/_artifacts/skill_spec.md": "f20934e77808f25235adb8f64d33f88b9e44d62dee75eff96ad43c9cd26ede53",
-        "skills/_artifacts/skill_tree.yaml": "43f51da447a9958cc84dcf1df49dd3b197579894b4c3d18fe9303b9709eddf98",
-        "skills/typesafeql/SKILL.md": "2304e3dc30452c6589042e9ddf00c5ea66cf5ad0fa481f28059a040c368acdd9",
+        "skills/_artifacts/domain_map.yaml": "2aa5137bc51e41ec34db5252b5432ad0474d8e1cc5f7e4732352d67df056a655",
+        "skills/_artifacts/skill_spec.md": "6007ac0c70a334f8bebd8db7f6150aa7271513b26346d9840c9f06852bb91359",
+        "skills/_artifacts/skill_tree.yaml": "066afec8bd59b06c755e7f2c8e0fa66bf2307f61c86193a2541df67981629391",
+        "skills/typesafeql/SKILL.md": "bd7c5b16710a898fff3f6a2ac58701c96705e19544abf8b828abbd7655f19645",
         "skills/typesafeql/references/aggregates.md": "b6bf8c3049689c4dd0ffbf0180e8fbdcfb8ad00c2c70b5bf955ccf5faf2c7f85",
         "skills/typesafeql/references/diffs.md": "1587cd2bf96950fd1ba2beb06d388b5c45c453e7171353e81bf04746c6c7574c",
         "skills/typesafeql/references/joins.md": "b97504a1e8f2d1c1b383b75444c72fb73d888ccf4a634aa65cbab338893484fd",
-        "skills/typesafeql/references/lint.md": "1626e95bcd6ea2366ed6daf8a0cf5a636f07379c8ed5e58cd9e899c583bb79a8",
+        "skills/typesafeql/references/lint.md": "7da9894c88fe1f73ac83a76a80fde7ef0045771f66eeed1af16332dba2fd5eb5",
         "skills/typesafeql/references/windows.md": "0b78d41b5c72178d2495760edf2221fcd8b03ab910540fb94ee0a028ff0984c5",
         "src/aggregate.ts": "37acdcabfe2d52f9bd7822308f15cf688d77a3ebfcfe62dbc12f40090c6034df",
         "src/alias.ts": "dd2402ab9c445f3f39dab94abcfd778a6b541edb12c2800bf6d389ee6833b8ff",
@@ -57,12 +57,12 @@
         "src/join.ts": "7adac0a4d9329ac09aab57e1c07a1a9e0dbc1b623f654ca063ba353c36b3b686",
         "src/keys.ts": "4314becc40f56d36bbc0f12443d03d1b33501250cba8e0a5c689fe30393c6125",
         "src/order.ts": "c106f44a776332a50c95ae8a9782c7346cac13b74318bd7536b3cf4aef97126e",
-        "src/oxlint/ast.ts": "c85328cd7945416e174802ccd44793a98a7b9c111adaea2f3f5d77c6775b68bc",
+        "src/oxlint/ast.ts": "64c097dc01906b0fdb1c6354b91ce03127182009e901074939c52749940aa45e",
         "src/oxlint/index.ts": "e6439aef4fbf21183d115d56f318004f68bdd43d0efd1dab790b9869ad60d627",
         "src/oxlint/prefer-agg.ts": "3751ef26356c9af16aad932a85669cf88fae929cba4954d7bbbb14e064df7e9a",
-        "src/oxlint/prefer-group-by.ts": "511ecbb47ce3ec3c134af23abd4e309905e96006ff74ded6dcaceaf97efdafca",
-        "src/oxlint/prefer-join.ts": "713f9749a0522aead5c16009d462ce4553e5b4c7f26cad8b3a828bccb555f263",
-        "src/oxlint/prefer-window.ts": "c9ce29088d5c33f8f908d90f57b6a55e57859b42a60e6ade6940aadbf1fc70e8",
+        "src/oxlint/prefer-group-by.ts": "25c0a7b96e914a4f88732564780e82e8925d1866ad2a4c417bac71ffb477f427",
+        "src/oxlint/prefer-join.ts": "304e33010f8aa2d43bbc56b035ba97b50d425a801ba8b2b12e30cb80c243be7a",
+        "src/oxlint/prefer-window.ts": "8cc566db42daf23b2d5751c59374b053c749e815c6b040407527af9c6992f770",
         "src/query.ts": "e48256230ac887b4bf55f3cdf2f10660c8e7e9a835d60a9cd3590f4a56b84c6e",
         "src/sources.ts": "2c56d9825e7392a58a2ec3d942aa541329a54b7746cc1fd0f579beff4b6df18d",
         "src/types.ts": "0b7a47aed57a95563a72f3b171e491fdb179ccb6ffe5e991fcd90ac001937f06",
@@ -70,11 +70,11 @@
         "test/examples.test.ts": "a868a337cc8d1f7440349061a6ab6b555acd35b3b718f94ba660740fc897c83e",
         "test/examples.types.ts": "70b75de507e46651525a0648577fc1eeb138121ce26f645fbc50ef2a22668d83"
       },
-      "head": "2ac4263b1125f72b61a15dc5af3f3ec649da3c36",
+      "head": "1663f0a38affb5f39190fcdb8cb0b3f1cd70b99a",
       "outcome": "updated",
-      "reason": "Batch 11 and release 0.2.1: prefer-join reports a search or nested loops only on a key equality among the && of the condition, leaves a split over a list of keys and a miss that throws the author's own error, and prefer-group-by skips keys from a fixed list of columns. Updated SKILL.md (fit list), joins.md (first match per key with distinct), lint.md (expected share, the narrowed criteria, stale disable comments); skill_spec.md (batch 11), versions 0.2.1 in domain_map.yaml, skill_tree.yaml and metadata.library_version. Evidence: 283 tests, vp check, fallow, intent maintainer validate, the joins.md example run against src/index.ts, the built plugin over the consumer's code (63 to 47 before its rewrite, 21 to 9 now, none new).",
+      "reason": "Batch 12 and release 0.2.2: prefer-group-by reports rows or state kept per glued key; prefer-join reports a row of another array at the pass's position (zip), advises joinMany for a read used as an array, and reports several indexes of one pass once; prefer-window reports the best rows of each group by a filter on the extreme or the first of a sort. Updated lint.md (message table, overrides for tests and rendering with the type-check caveat, the let/lastValue note), skill_spec.md (batch 12), versions 0.2.2 in domain_map.yaml, skill_tree.yaml and metadata.library_version. Evidence: 293 tests, vp check, fallow, intent maintainer validate, README samples, the built plugin over the consumer's committed code (45 to 49) and working tree (0 to 3).",
       "evidence": [
-        "Changed: skills/_artifacts/domain_map.yaml, skills/_artifacts/skill_spec.md, skills/_artifacts/skill_tree.yaml, skills/typesafeql/SKILL.md, skills/typesafeql/references/joins.md, skills/typesafeql/references/lint.md, src/oxlint/ast.ts, src/oxlint/prefer-group-by.ts, src/oxlint/prefer-join.ts at 2ac4263b1125f72b61a15dc5af3f3ec649da3c36"
+        "Changed: skills/_artifacts/domain_map.yaml, skills/_artifacts/skill_spec.md, skills/_artifacts/skill_tree.yaml, skills/typesafeql/SKILL.md, skills/typesafeql/references/lint.md, src/oxlint/ast.ts, src/oxlint/prefer-group-by.ts, src/oxlint/prefer-join.ts, src/oxlint/prefer-window.ts at 1663f0a38affb5f39190fcdb8cb0b3f1cd70b99a"
       ]
     }
   }
