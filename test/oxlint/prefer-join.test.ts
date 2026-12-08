@@ -13,6 +13,17 @@ const index = (name: string, outer: string, operator: string) => ({
 tester.run("prefer-join", rule("prefer-join"), {
   valid: [
     {
+      name: "a lookup in a typesafeql index: the query that built it chose not to join",
+      code: `
+        const marks = from(markRows).toIndex((m) => [m.place, m.field], (m) => m.value);
+        const byId = from(products).toMap((p) => p.id);
+        const rows = places.map((place) => ({
+          height: marks.get([place.id, "height"]) ?? null,
+          product: byId.get(place.productId) ?? null,
+        }));
+      `,
+    },
+    {
       name: "a lookup in a Map the function was given rather than built",
       code: `
         function price(lines: Line[], prices: ReadonlyMap<number, number>) {

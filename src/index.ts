@@ -1,4 +1,5 @@
 export type { Grouped, Per, Query } from "./query.ts";
+export type { Index } from "./keys.ts";
 export { entries, from, fullJoin, type Entry } from "./sources.ts";
 export {
   asc,

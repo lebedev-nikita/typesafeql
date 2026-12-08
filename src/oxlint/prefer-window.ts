@@ -134,9 +134,9 @@ export const preferWindow: Rule = {
     },
     schema: [],
     messages: {
-      best: "`{{rows}}.filter()` keeps the rows of `{{rows}}` with the greatest or least value, for every row of `{{outer}}`: the best rows of each group, ties included. Use typesafeql: `window({ partitionBy: …, orderBy: desc(…) }, { place: rank() })`, then `where((row) => row.place === 1)`; without ties, `orderBy(desc(…)).distinct(…)`.",
+      best: "`{{rows}}.filter()` keeps the rows of `{{rows}}` with the greatest or least value, for every row of `{{outer}}`: the best rows of each group, ties included. Use typesafeql: `whereMax(…, { per: … })` or `whereMin`; without ties, `orderBy(desc(…)).distinct(…)`.",
       sorted:
-        "This sorts `{{rows}}` to pick its first row, for every row of `{{outer}}`: the best row of each group. Use typesafeql: `first(desc(…))` inside `agg`, or `orderBy(desc(…)).distinct(…)`.",
+        "This sorts `{{rows}}` to pick its first row, for every row of `{{outer}}`: the best row of each group. Use typesafeql: `orderBy(desc(…)).distinct(…)`, `first(desc(…))` inside `agg`, or `whereMax(…, { per: … })` to keep ties.",
       neighbour:
         "This reads the {{which}} row of `{{rows}}` within a group of equal `{{key}}`. Use typesafeql: `from({{rows}}).window({ partitionBy: (row) => row.{{key}} }, { {{which}}: {{fn}}((row) => …) })`.",
     },

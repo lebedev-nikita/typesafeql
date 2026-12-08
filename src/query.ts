@@ -12,7 +12,7 @@ import {
   type On,
   type ZipMode,
 } from "./join.ts";
-import { KeyMap } from "./keys.ts";
+import { Index, KeyMap } from "./keys.ts";
 import {
   comparator,
   compare,
@@ -532,7 +532,8 @@ export class Query<Row> implements Iterable<Row> {
 
   /**
    * Run the query into a `Map` from a key to the row, or to a value of the row. On a duplicate key
-   * the last row wins. Keys are compared as `Map` compares them, by SameValueZero.
+   * the last row wins. Keys are compared as `Map` compares them, by SameValueZero, so an array key
+   * matches only itself: use {@link Query.toIndex} for a composite key.
    */
   toMap<K>(key: (row: Row) => K): Map<K, Row>;
   toMap<K, V>(key: (row: Row) => K, value: (row: Row) => V): Map<K, V>;
@@ -543,6 +544,21 @@ export class Query<Row> implements Iterable<Row> {
     const map = new Map<unknown, unknown>();
     for (const row of this) map.set(key(row), value(row));
     return map;
+  }
+
+  /**
+   * Run the query into an {@link Index} from a key to the row, or to a value of the row, whose keys
+   * compare structurally, as join keys do: `toIndex((r) => [r.a, r.b])` is looked up with
+   * `index.get([a, b])`. On a duplicate key the last row wins. For lookups outside a query; inside
+   * one, join the rows instead.
+   */
+  toIndex<const K>(key: (row: Row) => K): Index<K, Row>;
+  toIndex<const K, V>(key: (row: Row) => K, value: (row: Row) => V): Index<K, V>;
+  toIndex(
+    key: (row: Row) => unknown,
+    value: (row: Row) => unknown = identity,
+  ): Index<unknown, unknown> {
+    return new Index(mapped(this, (row) => [key(row), value(row)] as const));
   }
 
   /**
