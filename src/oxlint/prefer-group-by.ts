@@ -6,6 +6,7 @@ import {
   inBrowserPage,
   inside,
   isFixedList,
+  isGluedKey,
   iterationsOf,
   keyExpression,
   mentions,
@@ -107,6 +108,8 @@ export const preferGroupBy: Rule = {
     },
     schema: [],
     messages: {
+      compositeKey:
+        "`{{collection}}` is keyed by values glued into a string for every row of `{{rows}}`. Use typesafeql: `from({{rows}}).groupBy(…)` on those values, with `array()` to collect the rows, or `byKey` with an array key, `(row) => [row.a, row.b]`.",
       accumulate:
         "This pass over `{{rows}}` keeps totals per key by hand. Use typesafeql: `from({{rows}}).groupBy(…).agg({ … })` for rows, or `.agg(byKey(…))` or `.agg(recordUnsafe(…))` for a Map or an object of totals.",
     },
@@ -146,8 +149,27 @@ export const preferGroupBy: Rule = {
       const [key, value] = call.args;
       if (!key || !value) return;
       const pass = passKeyedBy(call.node, key, context);
-      if (!pass || collectsRows(value, context)) return;
+      if (!pass) return;
+      if (gluesKeys(call, key, value, pass)) return;
+      if (collectsRows(value, context)) return;
       if (foldsEntry(call.object, value, pass)) report(call.node, pass);
+    }
+
+    /**
+     * Reports rows collected, or a state kept, per key glued into a string: the glued key is the
+     * problem whatever the entry holds. Writes that read no entry, an index being built, are left
+     * to the reads, which `prefer-join` reports.
+     */
+    function gluesKeys(call: MethodCall, key: Node, value: Node, pass: Iteration): boolean {
+      if (!isGluedKey(keyExpression(key, pass, context))) return false;
+      const variable = resolve(call.object, context);
+      const reads = variable ? readsIn(variable, pass).length > 0 : false;
+      if (!reads && !collectsRows(value, context)) return false;
+      if (reported.has(pass.node) || inBrowserPage(call.node)) return true;
+      reported.add(pass.node);
+      const data = { collection: show(call.object, context), rows: show(pass.source, context) };
+      context.report({ node: call.node, messageId: "compositeKey", data });
+      return true;
     }
 
     /** `target[key]` updated from its own value, where the key comes from a row. */

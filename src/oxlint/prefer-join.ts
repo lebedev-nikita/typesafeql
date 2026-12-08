@@ -9,6 +9,7 @@ import {
   inBrowserPage,
   inside,
   isFixedList,
+  isGluedKey,
   isFill,
   isFunction,
   isMutated,
@@ -177,9 +178,51 @@ function isAsserted(node: Node, context: Context): boolean {
   return value.parent?.type === "TSNonNullExpression" || throwsWithout(value, context);
 }
 
-/** Whether a key is glued from two or more values: `${a}:${b}`. */
-const isComposite = (key: Node): boolean =>
-  key.type === "TemplateLiteral" && key.expressions.length >= 2;
+/** The expression `node` is the value of, above optional chains, non-null assertions and casts. */
+function above(node: Node): Node {
+  let outer = node;
+  while (outer.parent && unwrap(outer.parent) !== outer.parent) outer = outer.parent;
+  return outer;
+}
+
+/** Array members whose use on a read shows that the entry holds rows, many per key. */
+const ARRAY_USES = new Set([
+  "map",
+  "flatMap",
+  "filter",
+  "forEach",
+  "some",
+  "every",
+  "reduce",
+  "length",
+]);
+
+/** Whether `user` falls back to an empty array for `value`: `value ?? []`. */
+function defaultsToArray(user: Node | null, value: Node): boolean {
+  if (user?.type !== "LogicalExpression" || user.left !== value || user.operator === "&&")
+    return false;
+  return unwrap(user.right).type === "ArrayExpression";
+}
+
+/** Whether `user` reads an array member of `value`: `value.map(…)`, `value.length`. */
+function usesArray(user: Node | null, value: Node): boolean {
+  if (user?.type !== "MemberExpression" || user.object !== value || user.computed) return false;
+  return user.property.type === "Identifier" && ARRAY_USES.has(user.property.name);
+}
+
+/** Whether the value a read gives is used as an array: `get(key) ?? []`, `get(key)?.map(…)`. */
+function readsArray(node: Node): boolean {
+  const value = above(node);
+  const user = value.parent ?? null;
+  return defaultsToArray(user, value) || usesArray(user, value);
+}
+
+/** Whether a read element is used as a row: a column of it is read, `others[i].name`. */
+function readsColumn(node: Node): boolean {
+  const value = above(node);
+  const user = value.parent;
+  return user?.type === "MemberExpression" && user.object === value && !user.computed;
+}
 
 /**
  * Whether a collection is not another collection to join: it belongs to the row of the pass, is
@@ -385,6 +428,9 @@ function comparesRows(
   );
 }
 
+/** A read of an index in a pass, as it will be reported. */
+type Read = { readonly node: Node; readonly messageId: string; readonly operator: string };
+
 /** An index read for every row of a pass: its name, and how it was built when that is known. */
 type IndexRead = { readonly name: string; readonly origin: Origin | null };
 
@@ -411,7 +457,11 @@ export const preferJoin: Rule = {
       index:
         "`{{index}}` is an index built to look rows up for every row of `{{outer}}`: a join written by hand. Use typesafeql: `from({{outer}}).{{operator}}(…)` on the collection `{{index}}` was built from.",
       compositeKey:
-        "`{{index}}` is read for every row of `{{outer}}` by a key glued into a string: a join on a composite key. Use typesafeql: `from({{outer}}).leftJoin(…)` with an array key, `(row) => [row.a, row.b]`.",
+        "`{{index}}` is read for every row of `{{outer}}` by a key glued into a string: a join on a composite key. Use typesafeql: `from({{outer}}).{{operator}}(…)` with an array key, `(row) => [row.a, row.b]`.",
+      indexes:
+        "{{indexes}} are indexes read for every row of `{{outer}}`: joins written by hand. Use typesafeql: one join per index on `from({{outer}})`, with an array key, `(row) => [row.a, row.b]`, for a key glued into a string.",
+      position:
+        "`{{other}}[index]` reads the row of `{{other}}` at the position of each row of `{{outer}}`: a join on the position. Use typesafeql: `from({{outer}}).{{operator}}({ … })`.",
       asserted:
         "`{{search}}` asserts that every row of `{{outer}}` has its match: a join that must not drop rows. Use typesafeql: `from({{outer}}).joinOneUnsafe(…)`, which throws on a row without exactly one match.",
       loop: "This loop goes through `{{inner}}` again for every row of `{{outer}}` to match them: a join written as nested loops. Use typesafeql: `from({{outer}}).join(…)`, or `leftJoin` or `joinMany` to keep rows without a match.",
@@ -491,7 +541,7 @@ export const preferJoin: Rule = {
       const name = show(object, context);
       const origin = originOf(variable, iteration, context);
       if (origin?.keyed === keyed) return { name, origin };
-      return isComposite(key) ? { name, origin: null } : null;
+      return isGluedKey(key) ? { name, origin: null } : null;
     }
 
     /** Reports a search or a lookup whose match the code asserts, for `joinOneUnsafe`. */
@@ -500,17 +550,98 @@ export const preferJoin: Rule = {
       context.report({ node, messageId: "asserted", data: { search, outer } });
     }
 
+    /** The index reads of every pass, reported together when the program has been read. */
+    const indexReads = new Map<Node, { node: Node; outer: string; reads: Map<string, Read> }>();
+
     function reportIndex(node: Node, iteration: Iteration, index: IndexRead, join: string): void {
-      const data = { index: index.name, outer: show(iteration.source, context) };
-      if (index.origin === null) return context.report({ node, messageId: "compositeKey", data });
-      // Many rows per key attach as an array; in a filter the read only keeps or drops the row.
-      const operator = index.origin.rows === "many" && join === "leftJoin" ? "joinMany" : join;
+      const operator = joinFor(node, index, join);
       if (throwsWithout(valueOf(node), context)) return;
-      if (operator === "leftJoin" && isAsserted(node, context)) {
-        const read = node.type === "CallExpression" ? `${index.name}.get(…)` : `${index.name}[…]`;
-        return reportAsserted(node, read, iteration);
+      if (index.origin !== null && operator === "leftJoin" && isAsserted(node, context))
+        return reportAssertedRead(node, iteration, index.name);
+      const messageId = index.origin === null ? "compositeKey" : "index";
+      remember(iteration, index.name, { node, messageId, operator });
+    }
+
+    /**
+     * The join a read stands for: many rows per key attach as an array, `joinMany`; in a filter the
+     * read only keeps or drops the row, and keeps the semi-join it stands for.
+     */
+    function joinFor(node: Node, index: IndexRead, join: string): string {
+      const many = index.origin?.rows === "many" || readsArray(node);
+      return many && join === "leftJoin" ? "joinMany" : join;
+    }
+
+    /** Reports a read whose entry the code asserts, `index.get(key)!`, once per index and pass. */
+    function reportAssertedRead(node: Node, iteration: Iteration, name: string): void {
+      if (!first(iteration.node, `asserted ${name}`)) return;
+      const read = node.type === "CallExpression" ? `${name}.get(…)` : `${name}[…]`;
+      reportAsserted(node, read, iteration);
+    }
+
+    /** Keeps the first read of each index in a pass, to report the pass once. */
+    function remember(iteration: Iteration, name: string, read: Read): void {
+      const pass = indexReads.get(iteration.node) ?? {
+        node: read.node,
+        outer: show(iteration.source, context),
+        reads: new Map<string, Read>(),
+      };
+      indexReads.set(iteration.node, pass);
+      if (!pass.reads.has(name)) pass.reads.set(name, read);
+    }
+
+    /** One report per pass: the index it reads, or the list of them when it reads several. */
+    function reportIndexes(): void {
+      for (const { node, outer, reads } of indexReads.values()) {
+        const [only, ...more] = reads;
+        if (!only) continue;
+        const [index, read] = only;
+        if (more.length === 0)
+          context.report({
+            node: read.node,
+            messageId: read.messageId,
+            data: { index, outer, operator: read.operator },
+          });
+        else {
+          const indexes = [...reads.keys()].map((name) => `\`${name}\``).join(", ");
+          context.report({ node, messageId: "indexes", data: { indexes, outer } });
+        }
       }
-      context.report({ node, messageId: "index", data: { ...data, operator } });
+    }
+
+    /**
+     * A row of another collection read at the position of the row of a pass, `others[index].name`:
+     * a join on the position, which `zip` states. A value read so, as `right[i]` in arithmetic, a
+     * position off by some rows, a fixed list and the row's own collection are left alone.
+     */
+    function position(node: ESTree.MemberExpression): void {
+      const iteration = readsColumn(node) ? passAtPosition(node) : null;
+      if (!iteration) return;
+      const object = unwrap(node.object);
+      if (!isOtherCollection(object, iteration)) return;
+      const other = show(object, context);
+      if (!first(iteration.node, `position ${other}`)) return;
+      const operator = node.parent?.type === "TSNonNullExpression" ? "zipUnsafe" : "zip";
+      const outer = show(iteration.source, context);
+      context.report({ node, messageId: "position", data: { other, outer, operator } });
+    }
+
+    /** The pass whose position `node` reads, `other[index]`, unless the pass is an algorithm. */
+    function passAtPosition(node: ESTree.MemberExpression): Iteration | null {
+      const iteration = iterationOf(node, context);
+      if (!iteration || isAlgorithm(iteration)) return null;
+      const index = resolve(unwrap(node.property), context);
+      return index && iteration.index.includes(index) ? iteration : null;
+    }
+
+    /**
+     * Whether `object` is a collection other than the pass's own, its row's or a fixed list: one
+     * whose rows a join could pair with those of the pass.
+     */
+    function isOtherCollection(object: Node, iteration: Iteration): boolean {
+      const whole = resolve(object, context);
+      if (whole && iteration.array.includes(whole)) return false;
+      if (show(object, context) === show(iteration.source, context)) return false;
+      return !isOwnCollection(object, iteration, context) && !isFixedList(object, context);
     }
 
     /** A read of a keyed collection, `object.get(key)` or `object[key]`. */
@@ -522,7 +653,7 @@ export const preferJoin: Rule = {
       const lookedUp = keyExpression(key, iteration, context);
       if (!operator || !mentions(lookedUp, iteration.rows)) return;
       const index = indexRead(object, lookedUp, iteration, keyed);
-      if (index && first(iteration.node, index.name)) reportIndex(node, iteration, index, operator);
+      if (index) reportIndex(node, iteration, index, operator);
     }
 
     return {
@@ -541,8 +672,10 @@ export const preferJoin: Rule = {
         // A write, `index[key] = …`, fills the index; only reads are lookups.
         if (user?.type === "AssignmentExpression" && user.left === node) return;
         if (inBrowserPage(node)) return;
+        position(node);
         lookup(node, unwrap(node.object), node.property, "object");
       },
+      "Program:exit": reportIndexes,
       ForOfStatement(node) {
         const iteration = iterationOf(node, context);
         if (!iteration || node.left.type !== "VariableDeclaration") return;

@@ -632,12 +632,12 @@ code TypesafeQL should replace. Enable it in `.oxlintrc.json`:
 block of a Vite+ config, or pass it to `extends` in `oxlint.config.ts`. The plugin loads in ESLint 9
 too, as `plugins: { typesafeql }` with its default export.
 
-| Rule              | Reports                                                                                                                                                                                                                                                                                                                                                                | Points to                                                   |
-| ----------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------- |
-| `prefer-join`     | `find` or `filter` over another collection inside `map`, `flatMap`, `forEach`, `reduce` or `for…of`, matching on a key; a `Map` or object index built from one collection and read for every row of another; a lookup by a key glued into a string; nested `for…of` loops whose `if` matches the two rows on a key; any of these whose match the code asserts with `!` | `join`, `leftJoin`, `joinMany`, `joinOneUnsafe`, array keys |
-| `prefer-group-by` | a `Map` or an object whose entries are read and updated for every row: counters, sums, text joined per key                                                                                                                                                                                                                                                             | `groupBy(…).agg(…)`, `byKey`, `recordUnsafe`                |
-| `prefer-agg`      | three or more separate passes that each compute a total over one collection: `reduce`, `filter(…).length`, `Math.max(...rows.map(…))`                                                                                                                                                                                                                                  | one `agg({ … })`                                            |
-| `prefer-window`   | `rows[index - 1]` or `rows[index + 1]` inside a callback over the same `rows`, compared with the current row on one column while another of its columns is read: the previous or next row of the same group                                                                                                                                                            | `window` with `partitionBy` and `lag` or `lead`             |
+| Rule              | Reports                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           | Points to                                                                             |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
+| `prefer-join`     | `find` or `filter` over another collection inside `map`, `flatMap`, `forEach`, `reduce` or `for…of`, matching on a key; a `Map` or object index built from one collection and read for every row of another, once per pass however many indexes it reads; a lookup by a key glued into a string; a row of another array read at the position of the row, `others[index].name`; nested `for…of` loops whose `if` matches the two rows on a key; any of these whose match the code asserts with `!` | `join`, `leftJoin`, `joinMany`, `joinOneUnsafe`, `zip`, array keys                    |
+| `prefer-group-by` | a `Map` or an object whose entries are read and updated for every row: counters, sums, text joined per key; rows collected or a state kept per key glued into a string                                                                                                                                                                                                                                                                                                                            | `groupBy(…).agg(…)`, `byKey`, `recordUnsafe`, array keys                              |
+| `prefer-agg`      | three or more separate passes that each compute a total over one collection: `reduce`, `filter(…).length`, `Math.max(...rows.map(…))`                                                                                                                                                                                                                                                                                                                                                             | one `agg({ … })`                                                                      |
+| `prefer-window`   | `rows[index - 1]` or `rows[index + 1]` inside a callback over the same `rows`, compared with the current row on one column while another of its columns is read: the previous or next row of the same group; inside a pass over groups, the best rows of each, a `filter` on the greatest value or the first row of a sort                                                                                                                                                                        | `window` with `partitionBy` and `lag`, `lead` or `rank`, `first(desc(…))`, `distinct` |
 
 Two rules take options. `prefer-join` with `{ "semiJoins": true }` also reports a search or lookup
 that only keeps or drops rows, such as `users.filter((u) => orders.some((o) => o.userId === u.id))`;
@@ -666,12 +666,24 @@ row by row and rendering hot paths, with `overrides` in `.oxlintrc.json`:
 {
   "overrides": [
     {
-      "files": ["**/*.test.ts", "src/components/**"],
-      "rules": { "typesafeql/prefer-join": "off", "typesafeql/prefer-agg": "off" }
+      "files": ["**/*.test.ts", "**/*.test.tsx", "**/tests/**"],
+      "rules": {
+        "typesafeql/prefer-join": "off",
+        "typesafeql/prefer-group-by": "off",
+        "typesafeql/prefer-agg": "off",
+        "typesafeql/prefer-window": "off"
+      }
+    },
+    {
+      "files": ["src/components/**"],
+      "rules": { "typesafeql/prefer-join": "off", "typesafeql/prefer-window": "off" }
     }
   ]
 }
 ```
+
+Turn off the rules, not the linter: where linting also type-checks, as in Vite+ with `typeCheck:
+true`, leaving test files out through `ignorePatterns` leaves their types unchecked as well.
 
 A rewrite is not always shorter. With a formatter's line width of 80, a join with two key
 selectors takes five lines where a `Map` index and its `get` took two or three; what it buys is

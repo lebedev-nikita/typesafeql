@@ -8,6 +8,21 @@ const neighbour = (rows: string, fn: "lag" | "lead", key: string) => ({
 tester.run("prefer-window", rule("prefer-window"), {
   valid: [
     {
+      name: "the best rows of one collection, outside any pass over groups",
+      code: `
+        const max = Math.max(...scores.map((s) => s.points));
+        const winners = scores.filter((s) => s.points === max);
+        const latest = [...events].sort((a, b) => b.at - a.at)[0];
+      `,
+    },
+    {
+      name: "a sort of another collection inside a pass, or a sort that is not picked from",
+      code: `
+        const firsts = groups.map((group) => [...defaults].sort(byName)[0]);
+        const sorted = groups.map((group) => [...group.items].sort(byName));
+      `,
+    },
+    {
       name: "code that runs in a browser page",
       code: `
         await page.evaluate(() =>
@@ -56,6 +71,27 @@ tester.run("prefer-window", rule("prefer-window"), {
     },
   ],
   invalid: [
+    {
+      name: "the best rows of each group, ties included: a greatest value and a filter on it",
+      code: `
+        const selected = clubs.flatMap((club) => {
+          const candidates = pairs.filter((pair) => pair.club === club);
+          const max = Math.max(...candidates.map((pair) => pair.score));
+          return candidates.filter((pair) => pair.score === max);
+        });
+      `,
+      errors: [{ messageId: "best", data: { rows: "candidates", outer: "clubs" } }],
+    },
+    {
+      name: "the best row of each group picked by sorting it",
+      code: `
+        const usual = [...counts].map(([id, byNumber]) => {
+          const [number] = [...byNumber].sort((a, b) => b[1] - a[1] || a[0] - b[0])[0]!;
+          return [id, number];
+        });
+      `,
+      errors: [{ messageId: "sorted", data: { rows: "byNumber", outer: "[...counts]" } }],
+    },
     {
       name: "the previous row of the same group: a partition and the value it lags",
       code: `
