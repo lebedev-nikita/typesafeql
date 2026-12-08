@@ -44,6 +44,26 @@ describe("window", () => {
       { club: string; quadra: string; score: number; n: number }[]
     >();
   });
+
+  test("without an over, the window is all rows in input order", () => {
+    const rows = from(pairs)
+      .window({ next: lead((p) => p.quadra), total: sum((p) => p.score) })
+      .select((p) => [p.quadra, p.next, p.total])
+      .toArray();
+
+    expect(rows).toEqual([
+      ["Alpha", "Beta", 20],
+      ["Beta", "Gamma", 20],
+      ["Gamma", "Delta", 20],
+      ["Delta", "Delta", 20],
+      ["Delta", null, 20],
+    ]);
+  });
+
+  test("without an over, a bare window function is still rejected", () => {
+    // @ts-expect-error pass an object with one column per window function
+    expect(() => from(pairs).window(rowNumber())).toThrow(TypeError);
+  });
 });
 
 describe("rank and denseRank", () => {

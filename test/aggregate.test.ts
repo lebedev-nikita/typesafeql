@@ -5,16 +5,19 @@ import {
   array,
   avg,
   byKey,
+  concat,
   count,
   derive,
+  desc,
   every,
   filter,
   first,
   from,
   last,
+  lastValue,
   max,
   min,
-  record,
+  recordUnsafe,
   some,
   sum,
   type Aggregate,
@@ -119,6 +122,52 @@ describe("first and last", () => {
     expectTypeOf(result).toEqualTypeOf<{ first: Sale | null; last: Sale | null }>();
     expect(from(none).agg({ first: first(), last: last() })).toEqual({ first: null, last: null });
   });
+
+  test("with sort keys are the first and last rows in that order, as orderBy sorts", () => {
+    const result = from(sales)
+      .groupBy("item")
+      .agg({
+        cheapest: first((sale) => sale.price),
+        latest: last((sale) => sale.at),
+        earliestDear: first(
+          desc((sale) => sale.price),
+          (sale) => sale.at,
+        ),
+      })
+      .select((group) => [
+        group.item,
+        group.cheapest?.shop,
+        group.latest?.shop,
+        group.earliestDear?.shop,
+      ])
+      .toArray();
+
+    // Null prices sort last; "pen" sold for 2 at a, then for 3 at c.
+    expect(result).toEqual([
+      ["pen", "a", "c", "c"],
+      ["ink", "b", "b", "b"],
+      ["cup", "a", "a", "a"],
+    ]);
+  });
+
+  test("with sort keys, ties keep input order: first gives the earliest, last the latest", () => {
+    const rows = [
+      { id: 1, score: 5 },
+      { id: 2, score: 9 },
+      { id: 3, score: 9 },
+    ];
+
+    const result = from(rows).agg({
+      first: first(desc((row) => row.score)),
+      last: last((row) => row.score),
+    });
+
+    expect(result).toEqual({ first: rows[1], last: rows[2] });
+    expectTypeOf(result).toEqualTypeOf<{
+      first: { id: number; score: number } | null;
+      last: { id: number; score: number } | null;
+    }>();
+  });
 });
 
 describe("array", () => {
@@ -128,6 +177,55 @@ describe("array", () => {
     expect(result).toEqual({ rows: sales, items: ["pen", "ink", "cup", "pen"] });
     expectTypeOf(result).toEqualTypeOf<{ rows: Sale[]; items: string[] }>();
     expect(from(none).agg(array())).toEqual([]);
+  });
+});
+
+describe("lastValue", () => {
+  test("is the last value that is neither null nor undefined; null over none", () => {
+    const result = from(sales).agg({ price: lastValue((sale) => sale.price) });
+
+    expect(result).toEqual({ price: 3 });
+    expectTypeOf(result).toEqualTypeOf<{ price: number | null }>();
+    expect(from(sales.slice(1, 2)).agg(lastValue((sale) => sale.price))).toBeNull();
+  });
+
+  test("over a running frame, carries the last value forward (LAST_VALUE IGNORE NULLS)", () => {
+    const questions = [
+      { title: "Look at the picture", carry: "picture" },
+      { title: "What is in it?", carry: null },
+      { title: "Plain question", carry: "" },
+      { title: "Another", carry: null },
+    ];
+
+    const carried = from(questions)
+      .window({ frame: [-Infinity, 0] }, { instruction: lastValue((q) => q.carry) })
+      .select((q) => q.instruction)
+      .toArray();
+
+    expect(carried).toEqual(["picture", "picture", "", ""]);
+  });
+});
+
+describe("concat", () => {
+  test("joins the strings of the rows with a separator, skipping null and undefined", () => {
+    const notes = [{ text: "a" }, { text: null }, { text: "b" }, { text: undefined }];
+
+    const result = from(notes).agg({
+      joined: concat((note) => note.text, ", "),
+      glued: concat((note) => note.text),
+    });
+
+    expect(result).toEqual({ joined: "a, b", glued: "ab" });
+    expectTypeOf(result).toEqualTypeOf<{ joined: string; glued: string }>();
+  });
+
+  test("is the empty string over no values", () => {
+    expect(from(none).agg(concat((sale) => sale.item, "\n"))).toBe("");
+  });
+
+  test("takes strings only", () => {
+    // @ts-expect-error price is a number
+    concat((sale: Sale) => sale.price);
   });
 });
 
@@ -233,13 +331,13 @@ describe("byKey", () => {
   });
 });
 
-describe("record", () => {
+describe("recordUnsafe", () => {
   const shops = ["a", "b", "c", "d"] as const;
   type Shop = (typeof shops)[number];
 
   test("groups the rows by a key of a known domain, every key present, empty groups included", () => {
     const perShop = from(sales).agg(
-      record(
+      recordUnsafe(
         shops,
         (sale) => sale.shop as Shop,
         filter((sale) => sale.price !== null, count()),
@@ -248,7 +346,7 @@ describe("record", () => {
 
     expect(perShop).toEqual({ a: 2, b: 0, c: 1, d: 0 });
     expectTypeOf(perShop).toEqualTypeOf<Record<Shop, number>>();
-    expect(from(none).agg(record(shops, (sale) => sale.shop as Shop, array()))).toEqual({
+    expect(from(none).agg(recordUnsafe(shops, (sale) => sale.shop as Shop, array()))).toEqual({
       a: [],
       b: [],
       c: [],
@@ -258,13 +356,13 @@ describe("record", () => {
 
   test("throws on a key outside the domain", () => {
     expect(() =>
-      from(sales).agg(record(["a", "b"], (sale) => sale.shop as "a" | "b", count())),
-    ).toThrow('record: the key "c" is not in the domain "a", "b"');
+      from(sales).agg(recordUnsafe(["a", "b"], (sale) => sale.shop as "a" | "b", count())),
+    ).toThrow('recordUnsafe: the key "c" is not in the domain "a", "b"');
   });
 
   test("a key of another type than the domain is a type error", () => {
     // @ts-expect-error a string key against a domain of shops
-    record(shops, (sale: Sale) => sale.shop, count());
+    recordUnsafe(shops, (sale: Sale) => sale.shop, count());
   });
 });
 

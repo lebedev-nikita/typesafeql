@@ -339,6 +339,169 @@ describe("joinMany", () => {
   });
 });
 
+describe("joinOne", () => {
+  const products = [
+    { id: 1, name: "pen" },
+    { id: 2, name: "ink" },
+    { id: 2, name: "cup" },
+  ];
+
+  test("gives every row once: its match when there is one, null for none or several", () => {
+    const rows = from([{ productId: 1 }, { productId: 2 }, { productId: 9 }])
+      .joinOne(
+        { product: products },
+        (line) => line.productId,
+        (product) => product.id,
+      )
+      .toArray();
+
+    expect(rows).toEqual([
+      { productId: 1, product: { id: 1, name: "pen" } },
+      { productId: 2, product: null },
+      { productId: 9, product: null },
+    ]);
+    expectTypeOf(rows).toEqualTypeOf<
+      { productId: number; product: { id: number; name: string } | null }[]
+    >();
+  });
+});
+
+describe("joinOneUnsafe", () => {
+  const products = [
+    { id: 1, name: "pen" },
+    { id: 2, name: "ink" },
+  ];
+
+  test("gives every row its one match under the alias, typed without null", () => {
+    const rows = from([{ productId: 2 }, { productId: 1 }])
+      .joinOneUnsafe(
+        { product: products },
+        (line) => line.productId,
+        (product) => product.id,
+      )
+      .toArray();
+
+    expect(rows).toEqual([
+      { productId: 2, product: { id: 2, name: "ink" } },
+      { productId: 1, product: { id: 1, name: "pen" } },
+    ]);
+    expectTypeOf(rows).toEqualTypeOf<
+      { productId: number; product: { id: number; name: string } }[]
+    >();
+  });
+
+  test("throws on a row without a match, naming the alias and the key", () => {
+    const query = from([{ productId: 1 }, { productId: 9 }]).joinOneUnsafe(
+      { product: products },
+      (line) => line.productId,
+      (product) => product.id,
+    );
+
+    expect(() => query.toArray()).toThrow(
+      new RangeError('joinOneUnsafe: 0 rows of "product" match the key 9, exactly one is needed'),
+    );
+  });
+
+  test("throws on a row with several matches", () => {
+    const query = from([{ productId: 1 }]).joinOneUnsafe(
+      { product: [...products, { id: 1, name: "cup" }] },
+      (line) => line.productId,
+      (product) => product.id,
+    );
+
+    expect(() => query.toArray()).toThrow(
+      new RangeError('joinOneUnsafe: 2 rows of "product" match the key 1, exactly one is needed'),
+    );
+  });
+
+  test("works on a predicate too, and streams up to the failing row", () => {
+    const seen: number[] = [];
+    const query = from([1, 5, 2])
+      .select((n) => ({ n }))
+      .joinOneUnsafe({ product: products }, (row, product) => product.id === row.n)
+      .select((row) => seen.push(row.n));
+
+    expect(() => query.toArray()).toThrow(
+      new RangeError('joinOneUnsafe: 0 rows of "product" match a row, exactly one is needed'),
+    );
+    expect(seen).toEqual([1]);
+  });
+});
+
+describe("zip", () => {
+  const first = [{ id: 1 }, { id: 2 }, { id: 3 }];
+  const second = [{ mark: "a" }, { mark: "b" }, { mark: "c" }];
+
+  test("pairs every row with the element at the same position, under the alias", () => {
+    const rows = from(first).zip({ reading: second }).toArray();
+
+    expect(rows).toEqual([
+      { id: 1, reading: { mark: "a" } },
+      { id: 2, reading: { mark: "b" } },
+      { id: 3, reading: { mark: "c" } },
+    ]);
+    expectTypeOf(rows).toEqualTypeOf<{ id: number; reading: { mark: string } | null }[]>();
+  });
+
+  test("keeps every row, with null once the source has run out", () => {
+    const rows = from(first)
+      .zip({ reading: second.slice(0, 1) })
+      .toArray();
+
+    expect(rows.map((row) => row.reading?.mark ?? null)).toEqual(["a", null, null]);
+  });
+
+  test("ignores the elements of a longer source", () => {
+    expect(from(first.slice(0, 1)).zip({ reading: second }).toArray()).toEqual([
+      { id: 1, reading: { mark: "a" } },
+    ]);
+  });
+
+  test("streams both sides, reading the source no further than the rows need", () => {
+    function* endless() {
+      for (let n = 0; ; n++) yield { n };
+    }
+    const rows = from(first)
+      .zip({ count: { [Symbol.iterator]: endless } })
+      .limit(2);
+
+    expect(rows.toArray()).toEqual([
+      { id: 1, count: { n: 0 } },
+      { id: 2, count: { n: 1 } },
+    ]);
+  });
+
+  test("rejects an alias that is already a column", () => {
+    // @ts-expect-error the alias "id" is already a column of the row
+    from(first).zip({ id: second });
+  });
+});
+
+describe("zipUnsafe", () => {
+  const first = [{ id: 1 }, { id: 2 }, { id: 3 }];
+  const second = [{ mark: "a" }, { mark: "b" }, { mark: "c" }];
+
+  test("pairs rows and elements typed without null", () => {
+    const rows = from(first).zipUnsafe({ reading: second }).toArray();
+
+    expect(rows.map((row) => row.reading.mark)).toEqual(["a", "b", "c"]);
+    expectTypeOf(rows).toEqualTypeOf<{ id: number; reading: { mark: string } }[]>();
+  });
+
+  test("throws when the lengths differ, either way", () => {
+    expect(() =>
+      from(first)
+        .zipUnsafe({ reading: second.slice(0, 2) })
+        .toArray(),
+    ).toThrow(
+      new RangeError('zipUnsafe: "reading" ran out after 2 elements, before the rows of the query'),
+    );
+    expect(() => from(first.slice(0, 2)).zipUnsafe({ reading: second }).toArray()).toThrow(
+      new RangeError('zipUnsafe: "reading" has more elements than the 2 rows of the query'),
+    );
+  });
+});
+
 describe("semiJoin and antiJoin", () => {
   test("keep the rows that have a match, or that have none, unchanged", () => {
     const buyers = from(users).semiJoin(

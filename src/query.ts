@@ -4,8 +4,10 @@ import {
   crossJoined,
   joined,
   semiJoined,
+  zipped,
   type Condition,
   type JoinMode,
+  type ZipMode,
 } from "./join.ts";
 import { KeyMap } from "./keys.ts";
 import { comparator, type OrderKey } from "./order.ts";
@@ -54,6 +56,20 @@ export class Query<Row> implements Iterable<Row> {
   where(predicate: (row: Row) => unknown): Query<Row>;
   where(predicate: (row: Row) => unknown): Query<Row> {
     return new Query(() => filtered(this, predicate));
+  }
+
+  /**
+   * Keep the rows whose columns are all neither `null` nor `undefined` (SQL `WHERE c IS NOT
+   * NULL`), and narrow those columns' types to exclude both. Other falsy values, `""` and `0`,
+   * stay. Streams.
+   */
+  notNull<K extends keyof Row>(
+    column: K,
+    ...columns: K[]
+  ): Query<Merge<Row, { [P in K]-?: NonNullable<Row[P]> }>>;
+  notNull(column: keyof Row, ...columns: (keyof Row)[]): Query<Row> {
+    const names = [column, ...columns];
+    return new Query(() => filtered(this, (row) => names.every((name) => row[name] != null)));
   }
 
   /** Map every row to a new value (SQL `SELECT`). Streams. */
@@ -136,6 +152,48 @@ export class Query<Row> implements Iterable<Row> {
   }
 
   /**
+   * Like {@link Query.join}, but every row comes exactly once, with its match under the alias when
+   * it has exactly one, and `null` when it has none or several. Unlike {@link Query.leftJoin}, a
+   * duplicated key never multiplies a row. Never throws; {@link Query.joinOneUnsafe} throws instead
+   * of giving `null`.
+   */
+  joinOne<S extends Sources, const K, const R>(
+    this: Query<object>,
+    sources: S & NewAlias<S, Row>,
+    leftKey: (row: Row) => K,
+    rightKey: OtherKey<ElementOf<S[keyof S]>, K, R> & OneAlias<S>,
+  ): Query<Simplify<Row & Nullable<Joined<S>>>>;
+  joinOne<S extends Sources, F extends (row: Row, other: ElementOf<S[keyof S]>) => unknown>(
+    this: Query<object>,
+    sources: S & NewAlias<S, Row>,
+    on: F & OneAlias<S> & BothRows<F>,
+  ): Query<Simplify<Row & Nullable<Joined<S>>>>;
+  joinOne(sources: Sources, ...condition: Condition<Row, unknown>): Query<unknown> {
+    return this.#joined(sources, condition, "one");
+  }
+
+  /**
+   * Like {@link Query.joinOne}, but every row must have exactly one match: a row with none or
+   * several throws a `RangeError` naming the alias and the key when the query reaches it, and the
+   * match is typed without `null`. Use it where a lookup asserted the match, `index.get(key)!`, so
+   * that missing or duplicated data still fails loudly instead of dropping or multiplying rows.
+   */
+  joinOneUnsafe<S extends Sources, const K, const R>(
+    this: Query<object>,
+    sources: S & NewAlias<S, Row>,
+    leftKey: (row: Row) => K,
+    rightKey: OtherKey<ElementOf<S[keyof S]>, K, R> & OneAlias<S>,
+  ): Query<Simplify<Row & Joined<S>>>;
+  joinOneUnsafe<S extends Sources, F extends (row: Row, other: ElementOf<S[keyof S]>) => unknown>(
+    this: Query<object>,
+    sources: S & NewAlias<S, Row>,
+    on: F & OneAlias<S> & BothRows<F>,
+  ): Query<Simplify<Row & Joined<S>>>;
+  joinOneUnsafe(sources: Sources, ...condition: Condition<Row, unknown>): Query<unknown> {
+    return this.#joined(sources, condition, "oneUnsafe");
+  }
+
+  /**
    * Keep the rows that have a match in the source (SQL `WHERE EXISTS`), unchanged and once each.
    * The source needs no alias, and rows need not be objects. Matching works as in
    * {@link Query.join}; a predicate stops at the first match.
@@ -190,6 +248,40 @@ export class Query<Row> implements Iterable<Row> {
   ): Query<unknown> {
     const [alias, source] = single(sources);
     return new Query(() => crossJoined(this, alias, source));
+  }
+
+  /**
+   * Pair every row with the element of a named source at the same position (SQL `WITH
+   * ORDINALITY` joined on the ordinal), under the alias as in {@link Query.join}. Every row stays,
+   * with `null` under the alias once the source has run out; the source's elements past the last
+   * row are ignored. Add `notNull(alias)` to stop at the shorter side. Never throws;
+   * {@link Query.zipUnsafe} throws on sides of different lengths. Streams both sides together,
+   * reading the source once per run and no further than the rows need.
+   */
+  zip<S extends Sources>(
+    this: Query<object>,
+    sources: S & OneAlias<S> & NewAlias<S, Row>,
+  ): Query<Simplify<Row & Nullable<Joined<S>>>>;
+  zip(sources: Sources): Query<unknown> {
+    return this.#zipped(sources, "pad");
+  }
+
+  /**
+   * Like {@link Query.zip}, but the two sides must have the same length: a source that runs out
+   * early, or has elements left over, throws a `RangeError` when the query reaches the difference,
+   * and the element is typed without `null`.
+   */
+  zipUnsafe<S extends Sources>(
+    this: Query<object>,
+    sources: S & OneAlias<S> & NewAlias<S, Row>,
+  ): Query<Simplify<Row & Joined<S>>>;
+  zipUnsafe(sources: Sources): Query<unknown> {
+    return this.#zipped(sources, "unsafe");
+  }
+
+  #zipped(sources: Sources, mode: ZipMode): Query<unknown> {
+    const [alias, right] = single(sources);
+    return new Query(() => zipped(this, alias, right, mode));
   }
 
   #joined(sources: Sources, condition: Condition<Row, unknown>, mode: JoinMode): Query<unknown> {
@@ -253,12 +345,19 @@ export class Query<Row> implements Iterable<Row> {
     this: Query<object>,
     over: Over<Row>,
     columns: WindowColumns<Row, Out> & SomeColumns<Out>,
-  ): Query<Merge<Row, Out>> {
+  ): Query<Merge<Row, Out>>;
+  /** Without `over`, the window is every row in input order, with the frame of the whole query. */
+  window<Out extends object>(
+    this: Query<object>,
+    columns: WindowColumns<Row, Out> & SomeColumns<Out>,
+  ): Query<Merge<Row, Out>>;
+  window(
+    ...args: [WindowColumns<Row, object>] | [Over<Row>, WindowColumns<Row, object>]
+  ): Query<unknown> {
+    const [over, columns] = args.length === 1 ? [{}, args[0]] : args;
     assertColumns(columns);
     if (over.frame !== undefined) checkFrame(over.frame);
-    return new Query(
-      () => windowed(this as Query<Row>, over, columns) as Iterable<Merge<Row, Out>>,
-    );
+    return new Query(() => windowed(this, over, columns));
   }
 
   /**
@@ -275,9 +374,16 @@ export class Query<Row> implements Iterable<Row> {
   /**
    * Drop rows equal to an earlier row (SQL `DISTINCT`), keeping the first of each in input order.
    * Rows compare structurally, like join keys. Streams, but remembers every distinct row of a run.
+   *
+   * Given one or more column names, or a function that gives each row a key, it compares the keys
+   * instead and keeps the first whole row of each key (Postgres `DISTINCT ON`). After an `orderBy`
+   * that is the best row of each key: `orderBy(desc((r) => r.score)).distinct("team")`.
    */
-  distinct(): Query<Row> {
-    return new Query(() => unique(this));
+  distinct(): Query<Row>;
+  distinct<K extends keyof Row>(column: K, ...columns: K[]): Query<Row>;
+  distinct(key: (row: Row) => unknown): Query<Row>;
+  distinct(head?: PropertyKey | ((row: Row) => unknown), ...columns: PropertyKey[]): Query<Row> {
+    return new Query(() => unique(this, keyOf(head, columns)));
   }
 
   /**
@@ -307,6 +413,15 @@ export class Query<Row> implements Iterable<Row> {
   first(): Row | null {
     for (const row of this) return row;
     return null;
+  }
+
+  /**
+   * The first row; a query without rows throws a `RangeError`, where {@link Query.first} gives
+   * `null`. Pulls only that one row.
+   */
+  firstUnsafe(): Row {
+    for (const row of this) return row;
+    throw new RangeError("firstUnsafe: the query has no rows");
   }
 
   /** Run the query and collect its rows into a new array. */
@@ -388,11 +503,23 @@ function assertColumns(columns: object): void {
     );
 }
 
-function* unique<Row>(rows: Iterable<Row>): Generator<Row> {
+/** The key `distinct` compares a row by: the row itself, a function's key, or column values. */
+function keyOf<Row>(
+  head: PropertyKey | ((row: Row) => unknown) | undefined,
+  columns: readonly PropertyKey[],
+): (row: Row) => unknown {
+  if (head === undefined) return identity;
+  if (typeof head === "function") return head;
+  const names = [head, ...columns] as (keyof Row)[];
+  return names.length === 1 ? (row) => row[head as keyof Row] : (row) => names.map((n) => row[n]);
+}
+
+function* unique<Row>(rows: Iterable<Row>, key: (row: Row) => unknown): Generator<Row> {
   const seen = new KeyMap<true>();
   for (const row of rows) {
-    if (seen.has(row)) continue;
-    seen.set(row, true);
+    const k = key(row);
+    if (seen.has(k)) continue;
+    seen.set(k, true);
     yield row;
   }
 }
