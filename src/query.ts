@@ -1,23 +1,34 @@
 import { Aggregate, byKey, compile, type Spec } from "./aggregate.ts";
 import {
-  checkCondition,
+  conditionOf,
   crossJoined,
+  splitOptions,
   joined,
   semiJoined,
   zipped,
-  type Condition,
+  type JoinArgs,
   type JoinMode,
+  type JoinOptions,
+  type On,
   type ZipMode,
 } from "./join.ts";
-import { KeyMap } from "./keys.ts";
-import { comparator, type OrderKey } from "./order.ts";
+import { Index, KeyMap } from "./keys.ts";
+import {
+  comparator,
+  compare,
+  type Orderable,
+  type OrderableKeys,
+  type OrderKey,
+  type Present,
+} from "./order.ts";
 import { checkFrame, WindowFunction, windowed, type Over, type WindowColumns } from "./window.ts";
 import { single } from "./alias.ts";
 import type {
+  Aliased,
   BothRows,
   ElementOf,
   Joined,
-  Many,
+  KeyColumns,
   Merge,
   NewAlias,
   Nullable,
@@ -28,6 +39,14 @@ import type {
   SomeColumns,
   Sources,
 } from "./types.ts";
+
+/**
+ * The groups of `whereMax` and `whereMin`: a column, several columns, or a function that gives each
+ * row a key. Without it, the whole query is one group.
+ */
+export type Per<Row> = {
+  readonly per?: keyof Row | readonly (keyof Row)[] | ((row: Row) => unknown);
+};
 
 /**
  * A lazy query over rows of type `Row`; start one with `from` or `fullJoin`. Building a query runs
@@ -109,8 +128,13 @@ export class Query<Row> implements Iterable<Row> {
     sources: S & NewAlias<S, Row>,
     on: F & OneAlias<S> & BothRows<F>,
   ): Query<Simplify<Row & Joined<S>>>;
-  join(sources: Sources, ...condition: Condition<Row, unknown>): Query<unknown> {
-    return this.#joined(sources, condition, "inner");
+  join<S extends Sources>(
+    this: Query<object>,
+    sources: S & NewAlias<S, Row>,
+    on: KeyColumns<Row, ElementOf<S[keyof S]>> & OneAlias<S>,
+  ): Query<Simplify<Row & Joined<S>>>;
+  join(sources: Sources, ...args: JoinArgs<Row, unknown>): Query<unknown> {
+    return this.#joined(sources, args, "inner");
   }
 
   /**
@@ -128,48 +152,78 @@ export class Query<Row> implements Iterable<Row> {
     sources: S & NewAlias<S, Row>,
     on: F & OneAlias<S> & BothRows<F>,
   ): Query<Simplify<Row & Nullable<Joined<S>>>>;
-  leftJoin(sources: Sources, ...condition: Condition<Row, unknown>): Query<unknown> {
-    return this.#joined(sources, condition, "left");
+  leftJoin<S extends Sources>(
+    this: Query<object>,
+    sources: S & NewAlias<S, Row>,
+    on: KeyColumns<Row, ElementOf<S[keyof S]>> & OneAlias<S>,
+  ): Query<Simplify<Row & Nullable<Joined<S>>>>;
+  leftJoin(sources: Sources, ...args: JoinArgs<Row, unknown>): Query<unknown> {
+    return this.#joined(sources, args, "left");
   }
 
   /**
    * Like {@link Query.join}, but every row stays exactly once and gets the array of its matches
    * under the alias, in source order, empty when there are none. Each row gets an array of its own.
+   * With `{ select }` the array holds the value it selects from each match instead.
    */
-  joinMany<S extends Sources, const K, const R>(
+  joinMany<S extends Sources, const K, const R, V = ElementOf<S[keyof S]>>(
     this: Query<object>,
     sources: S & NewAlias<S, Row>,
     leftKey: (row: Row) => K,
     rightKey: OtherKey<ElementOf<S[keyof S]>, K, R> & OneAlias<S>,
-  ): Query<Simplify<Row & Many<Joined<S>>>>;
-  joinMany<S extends Sources, F extends (row: Row, other: ElementOf<S[keyof S]>) => unknown>(
+    options?: JoinOptions<ElementOf<S[keyof S]>, V>,
+  ): Query<Simplify<Row & Aliased<S, V[]>>>;
+  joinMany<
+    S extends Sources,
+    F extends (row: Row, other: ElementOf<S[keyof S]>) => unknown,
+    V = ElementOf<S[keyof S]>,
+  >(
     this: Query<object>,
     sources: S & NewAlias<S, Row>,
     on: F & OneAlias<S> & BothRows<F>,
-  ): Query<Simplify<Row & Many<Joined<S>>>>;
-  joinMany(sources: Sources, ...condition: Condition<Row, unknown>): Query<unknown> {
-    return this.#joined(sources, condition, "many");
+    options?: JoinOptions<ElementOf<S[keyof S]>, V>,
+  ): Query<Simplify<Row & Aliased<S, V[]>>>;
+  joinMany<S extends Sources, V = ElementOf<S[keyof S]>>(
+    this: Query<object>,
+    sources: S & NewAlias<S, Row>,
+    on: KeyColumns<Row, ElementOf<S[keyof S]>> & OneAlias<S>,
+    options?: JoinOptions<ElementOf<S[keyof S]>, V>,
+  ): Query<Simplify<Row & Aliased<S, V[]>>>;
+  joinMany(sources: Sources, ...args: JoinArgs<Row, unknown>): Query<unknown> {
+    return this.#joined(sources, args, "many");
   }
 
   /**
    * Like {@link Query.join}, but every row comes exactly once, with its match under the alias when
    * it has exactly one, and `null` when it has none or several. Unlike {@link Query.leftJoin}, a
    * duplicated key never multiplies a row. Never throws; {@link Query.joinOneUnsafe} throws instead
-   * of giving `null`.
+   * of giving `null`. With `{ select }` the column holds the value it selects from the match.
    */
-  joinOne<S extends Sources, const K, const R>(
+  joinOne<S extends Sources, const K, const R, V = ElementOf<S[keyof S]>>(
     this: Query<object>,
     sources: S & NewAlias<S, Row>,
     leftKey: (row: Row) => K,
     rightKey: OtherKey<ElementOf<S[keyof S]>, K, R> & OneAlias<S>,
-  ): Query<Simplify<Row & Nullable<Joined<S>>>>;
-  joinOne<S extends Sources, F extends (row: Row, other: ElementOf<S[keyof S]>) => unknown>(
+    options?: JoinOptions<ElementOf<S[keyof S]>, V>,
+  ): Query<Simplify<Row & Aliased<S, V | null>>>;
+  joinOne<
+    S extends Sources,
+    F extends (row: Row, other: ElementOf<S[keyof S]>) => unknown,
+    V = ElementOf<S[keyof S]>,
+  >(
     this: Query<object>,
     sources: S & NewAlias<S, Row>,
     on: F & OneAlias<S> & BothRows<F>,
-  ): Query<Simplify<Row & Nullable<Joined<S>>>>;
-  joinOne(sources: Sources, ...condition: Condition<Row, unknown>): Query<unknown> {
-    return this.#joined(sources, condition, "one");
+    options?: JoinOptions<ElementOf<S[keyof S]>, V>,
+  ): Query<Simplify<Row & Aliased<S, V | null>>>;
+  joinOne<S extends Sources, V = ElementOf<S[keyof S]>>(
+    this: Query<object>,
+    sources: S & NewAlias<S, Row>,
+    on: KeyColumns<Row, ElementOf<S[keyof S]>> & OneAlias<S>,
+    options?: JoinOptions<ElementOf<S[keyof S]>, V>,
+  ): Query<Simplify<Row & Aliased<S, V | null>>>;
+  joinOne(sources: Sources, ...args: JoinArgs<Row, unknown>): Query<unknown> {
+    return this.#joined(sources, args, "one");
   }
 
   /**
@@ -178,19 +232,31 @@ export class Query<Row> implements Iterable<Row> {
    * match is typed without `null`. Use it where a lookup asserted the match, `index.get(key)!`, so
    * that missing or duplicated data still fails loudly instead of dropping or multiplying rows.
    */
-  joinOneUnsafe<S extends Sources, const K, const R>(
+  joinOneUnsafe<S extends Sources, const K, const R, V = ElementOf<S[keyof S]>>(
     this: Query<object>,
     sources: S & NewAlias<S, Row>,
     leftKey: (row: Row) => K,
     rightKey: OtherKey<ElementOf<S[keyof S]>, K, R> & OneAlias<S>,
-  ): Query<Simplify<Row & Joined<S>>>;
-  joinOneUnsafe<S extends Sources, F extends (row: Row, other: ElementOf<S[keyof S]>) => unknown>(
+    options?: JoinOptions<ElementOf<S[keyof S]>, V>,
+  ): Query<Simplify<Row & Aliased<S, V>>>;
+  joinOneUnsafe<
+    S extends Sources,
+    F extends (row: Row, other: ElementOf<S[keyof S]>) => unknown,
+    V = ElementOf<S[keyof S]>,
+  >(
     this: Query<object>,
     sources: S & NewAlias<S, Row>,
     on: F & OneAlias<S> & BothRows<F>,
-  ): Query<Simplify<Row & Joined<S>>>;
-  joinOneUnsafe(sources: Sources, ...condition: Condition<Row, unknown>): Query<unknown> {
-    return this.#joined(sources, condition, "oneUnsafe");
+    options?: JoinOptions<ElementOf<S[keyof S]>, V>,
+  ): Query<Simplify<Row & Aliased<S, V>>>;
+  joinOneUnsafe<S extends Sources, V = ElementOf<S[keyof S]>>(
+    this: Query<object>,
+    sources: S & NewAlias<S, Row>,
+    on: KeyColumns<Row, ElementOf<S[keyof S]>> & OneAlias<S>,
+    options?: JoinOptions<ElementOf<S[keyof S]>, V>,
+  ): Query<Simplify<Row & Aliased<S, V>>>;
+  joinOneUnsafe(sources: Sources, ...args: JoinArgs<Row, unknown>): Query<unknown> {
+    return this.#joined(sources, args, "oneUnsafe");
   }
 
   /**
@@ -207,8 +273,9 @@ export class Query<Row> implements Iterable<Row> {
     source: Iterable<U>,
     on: F & BothRows<F>,
   ): Query<Row>;
-  semiJoin(source: Iterable<unknown>, ...condition: Condition<Row, unknown>): Query<Row> {
-    checkCondition(condition);
+  semiJoin<I extends Iterable<unknown>>(source: I, on: KeyColumns<Row, ElementOf<I>>): Query<Row>;
+  semiJoin(source: Iterable<unknown>, ...on: On<Row, unknown>): Query<Row> {
+    const condition = conditionOf(on);
     return new Query(() => semiJoined(this, source, condition, true));
   }
 
@@ -226,8 +293,9 @@ export class Query<Row> implements Iterable<Row> {
     source: Iterable<U>,
     on: F & BothRows<F>,
   ): Query<Row>;
-  antiJoin(source: Iterable<unknown>, ...condition: Condition<Row, unknown>): Query<Row> {
-    checkCondition(condition);
+  antiJoin<I extends Iterable<unknown>>(source: I, on: KeyColumns<Row, ElementOf<I>>): Query<Row>;
+  antiJoin(source: Iterable<unknown>, ...on: On<Row, unknown>): Query<Row> {
+    const condition = conditionOf(on);
     return new Query(() => semiJoined(this, source, condition, false));
   }
 
@@ -284,10 +352,11 @@ export class Query<Row> implements Iterable<Row> {
     return new Query(() => zipped(this, alias, right, mode));
   }
 
-  #joined(sources: Sources, condition: Condition<Row, unknown>, mode: JoinMode): Query<unknown> {
+  #joined(sources: Sources, args: JoinArgs<Row, unknown>, mode: JoinMode): Query<unknown> {
     const [alias, right] = single(sources);
-    checkCondition(condition);
-    return new Query(() => joined(this, alias, right, condition, mode));
+    const { on, select } = splitOptions(args);
+    const condition = conditionOf(on);
+    return new Query(() => joined(this, alias, right, condition, mode, select));
   }
 
   /**
@@ -387,6 +456,38 @@ export class Query<Row> implements Iterable<Row> {
   }
 
   /**
+   * Keep the rows whose value is the greatest of their group, every row of a tie (a filter on
+   * SQL's `RANK() = 1`). The value is a column or a function of the row; values compare as
+   * `orderBy` compares them, and rows whose value is `null` or `undefined` are dropped, as `max`
+   * skips them. Without `per` the whole query is one group; `per` takes a column, several, or a
+   * function of the row, and groups compare structurally, as in {@link Query.groupBy}. Rows stay
+   * unchanged and in input order; chain {@link Query.whereMin} to break ties. Reads all rows first
+   * on every run.
+   */
+  whereMax(value: (row: Row) => Orderable, options?: Per<Row>): Query<Row>;
+  whereMax<K extends OrderableKeys<Row>>(column: K, options?: Per<Row>): Query<Row>;
+  whereMax(value: PropertyKey | ((row: Row) => Orderable), options?: Per<Row>): Query<Row> {
+    return this.#extremes(value, options, (order) => order > 0);
+  }
+
+  /** Like {@link Query.whereMax}, but keeps the rows whose value is the least of their group. */
+  whereMin(value: (row: Row) => Orderable, options?: Per<Row>): Query<Row>;
+  whereMin<K extends OrderableKeys<Row>>(column: K, options?: Per<Row>): Query<Row>;
+  whereMin(value: PropertyKey | ((row: Row) => Orderable), options?: Per<Row>): Query<Row> {
+    return this.#extremes(value, options, (order) => order < 0);
+  }
+
+  #extremes(
+    value: PropertyKey | ((row: Row) => Orderable),
+    options: Per<Row> | undefined,
+    better: (order: number) => boolean,
+  ): Query<Row> {
+    const read = typeof value === "function" ? value : (row: Row) => row[value as keyof Row];
+    const group = groupOf(options?.per);
+    return new Query(() => extremes(this, read as (row: Row) => Orderable, group, better));
+  }
+
+  /**
    * Keep at most the first `count` rows (SQL `LIMIT`). Streams and stops pulling from upstream as
    * soon as it has them, so it bounds the work of everything before it that streams.
    */
@@ -431,7 +532,8 @@ export class Query<Row> implements Iterable<Row> {
 
   /**
    * Run the query into a `Map` from a key to the row, or to a value of the row. On a duplicate key
-   * the last row wins. Keys are compared as `Map` compares them, by SameValueZero.
+   * the last row wins. Keys are compared as `Map` compares them, by SameValueZero, so an array key
+   * matches only itself: use {@link Query.toIndex} for a composite key.
    */
   toMap<K>(key: (row: Row) => K): Map<K, Row>;
   toMap<K, V>(key: (row: Row) => K, value: (row: Row) => V): Map<K, V>;
@@ -442,6 +544,21 @@ export class Query<Row> implements Iterable<Row> {
     const map = new Map<unknown, unknown>();
     for (const row of this) map.set(key(row), value(row));
     return map;
+  }
+
+  /**
+   * Run the query into an {@link Index} from a key to the row, or to a value of the row, whose keys
+   * compare structurally, as join keys do: `toIndex((r) => [r.a, r.b])` is looked up with
+   * `index.get([a, b])`, which gives `null` for a key no row had. On a duplicate key the last row wins. For lookups outside a query; inside
+   * one, join the rows instead.
+   */
+  toIndex<const K>(key: (row: Row) => K): Index<K, Row>;
+  toIndex<const K, V>(key: (row: Row) => K, value: (row: Row) => V): Index<K, V>;
+  toIndex(
+    key: (row: Row) => unknown,
+    value: (row: Row) => unknown = identity,
+  ): Index<unknown, unknown> {
+    return new Index(mapped(this, (row) => [key(row), value(row)] as const));
   }
 
   /**
@@ -512,6 +629,36 @@ function keyOf<Row>(
   if (typeof head === "function") return head;
   const names = [head, ...columns] as (keyof Row)[];
   return names.length === 1 ? (row) => row[head as keyof Row] : (row) => names.map((n) => row[n]);
+}
+
+/** The group of a row for `whereMax` and `whereMin`: one for all rows without `per`. */
+function groupOf<Row>(per: Per<Row>["per"]): (row: Row) => unknown {
+  if (per === undefined) return () => undefined;
+  if (typeof per === "function") return per;
+  const [head, ...columns] = typeof per === "object" ? per : [per];
+  return head === undefined ? () => undefined : keyOf(head, columns);
+}
+
+/** The rows whose value is the best of their group, in input order. */
+function* extremes<Row>(
+  rows: Iterable<Row>,
+  value: (row: Row) => Orderable,
+  group: (row: Row) => unknown,
+  better: (order: number) => boolean,
+): Generator<Row> {
+  const candidates: { row: Row; value: Present; best: { value: Present } }[] = [];
+  const bests = new KeyMap<{ value: Present }>();
+  for (const row of rows) {
+    const v = value(row);
+    if (v == null) continue;
+    const key = group(row);
+    let best = bests.get(key);
+    if (best === undefined) bests.set(key, (best = { value: v }));
+    else if (better(compare(v, best.value))) best.value = v;
+    candidates.push({ row, value: v, best });
+  }
+  for (const candidate of candidates)
+    if (compare(candidate.value, candidate.best.value) === 0) yield candidate.row;
 }
 
 function* unique<Row>(rows: Iterable<Row>, key: (row: Row) => unknown): Generator<Row> {

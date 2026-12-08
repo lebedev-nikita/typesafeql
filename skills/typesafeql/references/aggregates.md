@@ -154,12 +154,13 @@ const timesByUser = from(events)
 
 To keep the best, first or latest row of each key, sort and keep the first row of each key with
 `distinct` given the key's columns, as Postgres's `DISTINCT ON`; no reversed sort before `toMap`,
-no `!`. Inside a spec beside other totals, `first(...keys)` gives the row of the least key and
+no `!`. To keep every row of a tie, use `whereMax(value, { per })` or `whereMin`, which keep the
+rows whose value is the greatest or least of their group; a second call breaks the ties. Inside a spec beside other totals, `first(...keys)` gives the row of the least key and
 `first(desc(…))` the row of the greatest, ties going to the earliest row. `notNull` drops rows with
 a `null` column and narrows its type, where a `where` would need a type guard written by hand.
 
 ```ts
-import { count, desc, first, from } from "typesafeql";
+import { asc, count, desc, first, from } from "typesafeql";
 
 const questions = [
   { id: "q1", number: "3" },
@@ -176,16 +177,24 @@ const usual = from(questions)
   .select((q) => ({ id: q.id, number: Number(q.number) }))
   .groupBy("id", "number")
   .agg({ occurrences: count() })
-  .orderBy(
-    desc((g) => g.occurrences),
-    (g) => g.number,
-  )
+  .orderBy(desc("occurrences"), asc("number"))
   .distinct("id")
   .toMap(
     (g) => g.id,
     (g) => g.number,
   );
 // Map { "q1" => 3, "q2" => 5 }
+
+// The same, every candidate kept until the second call breaks the tie.
+const usualToo = from(questions)
+  .notNull("id")
+  .select((q) => ({ id: q.id, number: Number(q.number) }))
+  .groupBy("id", "number")
+  .agg({ occurrences: count() })
+  .whereMax("occurrences", { per: "id" })
+  .whereMin("number", { per: "id" })
+  .toArray();
+// [{ id: "q1", number: 3, occurrences: 2 }, { id: "q2", number: 5, occurrences: 1 }]
 
 const perId = from(questions)
   .notNull("id")

@@ -3,7 +3,7 @@ export type Orderable = string | number | bigint | boolean | Date | null | undef
 
 let parts: <Row>(order: Order<Row>) => [key: (row: Row) => Orderable, direction: 1 | -1];
 
-/** A sort key with a direction; build one with {@link desc}. */
+/** A sort key with a direction; build one with {@link asc} or {@link desc}. */
 export class Order<Row> {
   readonly #key: (row: Row) => Orderable;
   readonly #direction: 1 | -1;
@@ -12,24 +12,57 @@ export class Order<Row> {
     parts = (order) => [order.#key, order.#direction];
   }
 
-  /** @internal Use {@link desc}. */
+  /** @internal Use {@link asc} or {@link desc}. */
   constructor(key: (row: Row) => Orderable, direction: 1 | -1) {
     this.#key = key;
     this.#direction = direction;
   }
 }
 
-/** A sort key: a selector, ascending, or an {@link Order} from {@link desc}. */
+/** The columns of `Row` that hold orderable values. */
+export type OrderableKeys<Row> = {
+  [K in keyof Row]-?: Row[K] extends Orderable ? K : never;
+}[keyof Row];
+
+/** A sort key: an {@link Order} from {@link asc} or {@link desc}, or a bare selector, ascending. */
 export type OrderKey<Row> = ((row: Row) => Orderable) | Order<Row>;
 
-/** Sort descending by the key; `null` and `undefined` still sort last. */
-export function desc<Row>(key: (row: Row) => Orderable): Order<Row> {
-  return new Order(key, -1);
+/**
+ * The rows a sort on the column applies to: any with the column orderable, or without it. A row
+ * type with none of the columns is still rejected, as TypeScript rejects a weak type.
+ */
+export type OrderableColumn<K extends PropertyKey> = { readonly [P in K]?: Orderable };
+
+/** Sort ascending by the key, a selector or a column name; `null` and `undefined` sort last. */
+export function asc<Row>(key: (row: Row) => Orderable): Order<Row>;
+export function asc<const K extends PropertyKey>(column: K): Order<OrderableColumn<K>>;
+export function asc(key: PropertyKey | ((row: never) => Orderable)): Order<never> {
+  return new Order(selector(key), 1);
+}
+
+/** Sort descending by the key, a selector or a column name; `null` and `undefined` still sort last. */
+export function desc<Row>(key: (row: Row) => Orderable): Order<Row>;
+export function desc<const K extends PropertyKey>(column: K): Order<OrderableColumn<K>>;
+export function desc(key: PropertyKey | ((row: never) => Orderable)): Order<never> {
+  return new Order(selector(key), -1);
+}
+
+function selector(key: PropertyKey | ((row: never) => Orderable)): (row: never) => Orderable {
+  return typeof key === "function"
+    ? key
+    : (row: Record<PropertyKey, Orderable>) => row[key as keyof typeof row];
 }
 
 /** Compares rows by the keys in turn; 0 when every key is equal. */
 export function comparator<Row>(keys: readonly OrderKey<Row>[]): (a: Row, b: Row) => number {
-  const orders = keys.map((key) => (key instanceof Order ? parts(key) : ([key, 1] as const)));
+  const orders = keys.map((key) => {
+    if (key instanceof Order) return parts(key);
+    if (typeof key !== "function")
+      throw new TypeError(
+        `Sort by asc(${JSON.stringify(key)}) or desc(${JSON.stringify(key)}): a bare column name has no direction`,
+      );
+    return [key, 1] as const;
+  });
   return (a, b) => {
     for (const [key, direction] of orders) {
       const x = key(a);

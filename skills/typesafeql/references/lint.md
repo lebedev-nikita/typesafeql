@@ -9,21 +9,21 @@ oxlint and `typesafeql/prefer-join` in ESLint.
 Rewrite the reported code as a query; the rule tells which operator, the message names the
 collections:
 
-| Rule and message                                         | Rewrite with                                                                                                | Read                        |
-| -------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- | --------------------------- |
-| `prefer-join`: "a join written as a nested scan"         | the operator in the message: `leftJoin` for `find`, `joinMany` for `filter`                                 | [joins](joins.md)           |
-| `prefer-join`: "an index built to look rows up"          | a join on the collection the index was built from; delete the index                                         | [joins](joins.md)           |
-| `prefer-join`: "a key glued into a string"               | a join with an array key, `(row) => [row.a, row.b]`                                                         | [joins](joins.md)           |
-| `prefer-join`: "indexes read for every row"              | one join per index named, on the collection each was built from                                             | [joins](joins.md)           |
-| `prefer-join`: "a join on the position"                  | `zip`, or `zipUnsafe` where the code asserted the row with `!`                                              | [joins](joins.md)           |
-| `prefer-join`: "a join written as nested loops"          | `join`, or `leftJoin` or `joinMany` to keep rows without a match                                            | [joins](joins.md)           |
-| `prefer-join`: "asserts that every row … has its match"  | `joinOneUnsafe`, which throws like the `!` or `throw` it replaces; never `join`                             | [joins](joins.md)           |
-| `prefer-group-by`: "keeps totals per key by hand"        | `groupBy(…).agg({ … })`, or `agg(byKey(…))` or `agg(recordUnsafe(…))` for a Map or object                   | [aggregates](aggregates.md) |
-| `prefer-group-by`: "keyed by values glued into a string" | `groupBy` on those values with `array()` for the rows, or `byKey` with an array key                         | [aggregates](aggregates.md) |
-| `prefer-agg`: "separate passes compute totals"           | one `from(rows).agg({ … })` with an aggregate per total                                                     | [aggregates](aggregates.md) |
-| `prefer-window`: "within a group of equal …"             | `window` with `partitionBy` on that column and `lag` or `lead`                                              | [windows](windows.md)       |
-| `prefer-window`: "the best rows of each group"           | `window` with `rank()`, then `where((row) => row.place === 1)`; `orderBy(desc(…)).distinct(…)` without ties | [windows](windows.md)       |
-| `prefer-window`: "sorts … to pick its first row"         | `first(desc(…))` inside `agg`, or `orderBy(desc(…)).distinct(…)`                                            | [aggregates](aggregates.md) |
+| Rule and message                                         | Rewrite with                                                                                                   | Read                        |
+| -------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- | --------------------------- |
+| `prefer-join`: "a join written as a nested scan"         | the operator in the message: `leftJoin` for `find`, `joinMany` for `filter`                                    | [joins](joins.md)           |
+| `prefer-join`: "an index built to look rows up"          | a join on the collection the index was built from; delete the index                                            | [joins](joins.md)           |
+| `prefer-join`: "a key glued into a string"               | a join on columns `{ a: "x", b: "y" }` or an array key `(row) => [row.a, row.b]`; `toIndex` where no join fits | [joins](joins.md)           |
+| `prefer-join`: "indexes read for every row"              | one join per index named, on the collection each was built from                                                | [joins](joins.md)           |
+| `prefer-join`: "a join on the position"                  | `zip`, or `zipUnsafe` where the code asserted the row with `!`                                                 | [joins](joins.md)           |
+| `prefer-join`: "a join written as nested loops"          | `join`, or `leftJoin` or `joinMany` to keep rows without a match                                               | [joins](joins.md)           |
+| `prefer-join`: "asserts that every row … has its match"  | `joinOneUnsafe`, which throws like the `!` or `throw` it replaces; never `join`                                | [joins](joins.md)           |
+| `prefer-group-by`: "keeps totals per key by hand"        | `groupBy(…).agg({ … })`, or `agg(byKey(…))` or `agg(recordUnsafe(…))` for a Map or object                      | [aggregates](aggregates.md) |
+| `prefer-group-by`: "keyed by values glued into a string" | `groupBy` on those values with `array()` for the rows, or `byKey` with an array key                            | [aggregates](aggregates.md) |
+| `prefer-agg`: "separate passes compute totals"           | one `from(rows).agg({ … })` with an aggregate per total                                                        | [aggregates](aggregates.md) |
+| `prefer-window`: "within a group of equal …"             | `window` with `partitionBy` on that column and `lag` or `lead`                                                 | [windows](windows.md)       |
+| `prefer-window`: "the best rows of each group"           | `whereMax(…, { per: … })` or `whereMin`; `orderBy(desc(…)).distinct(…)` without ties                           | [windows](windows.md)       |
+| `prefer-window`: "sorts … to pick its first row"         | `orderBy(desc(…)).distinct(…)`, `first(desc(…))` inside `agg`, or `whereMax` to keep ties                      | [aggregates](aggregates.md) |
 
 The rules see the shape of the code, not its types or its purpose, so check the report against the
 fit test of the skill before rewriting; expect about one report in five to stay as it is.

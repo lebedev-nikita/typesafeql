@@ -630,3 +630,79 @@ describe("crossJoin", () => {
     expect(() => query.toArray()).toThrow('The alias "id" is already a column of the row');
   });
 });
+
+describe("select in joinMany, joinOne and joinOneUnsafe", () => {
+  const quotes = [
+    { place: 1, quote: "a" },
+    { place: 2, quote: "b" },
+    { place: 1, quote: "c" },
+  ];
+  const notes = [
+    { place: 1, text: "first" },
+    { place: 3, text: "third" },
+  ];
+  const places = [{ place: 1 }, { place: 2 }, { place: 3 }];
+
+  test("joinMany gives each row the selected value of every match", () => {
+    const rows = from(places)
+      .joinMany({ quotes }, "place", { select: (q) => q.quote })
+      .toArray();
+
+    expect(rows).toEqual([
+      { place: 1, quotes: ["a", "c"] },
+      { place: 2, quotes: ["b"] },
+      { place: 3, quotes: [] },
+    ]);
+    expectTypeOf(rows).toEqualTypeOf<{ place: number; quotes: string[] }[]>();
+  });
+
+  test("joinOne gives the selected value of the one match, or null", () => {
+    const rows = from(places)
+      .joinOne({ note: notes }, "place", { select: (n) => n.text })
+      .toArray();
+
+    expect(rows).toEqual([
+      { place: 1, note: "first" },
+      { place: 2, note: null },
+      { place: 3, note: "third" },
+    ]);
+    expectTypeOf(rows).toEqualTypeOf<{ place: number; note: string | null }[]>();
+  });
+
+  test("joinOneUnsafe gives the selected value, typed without null", () => {
+    const rows = from([{ place: 3 }])
+      .joinOneUnsafe({ note: notes }, "place", { select: (n) => n.text.length })
+      .toArray();
+
+    expect(rows).toEqual([{ place: 3, note: 5 }]);
+    expectTypeOf(rows).toEqualTypeOf<{ place: number; note: number }[]>();
+  });
+
+  test("works with key selectors and with a predicate too", () => {
+    const byKeys = from(places)
+      .joinMany(
+        { quotes },
+        (p) => p.place,
+        (q) => q.place,
+        { select: (q) => q.quote },
+      )
+      .select((p) => p.quotes)
+      .toArray();
+    const byPredicate = from(places)
+      .joinOne({ note: notes }, (p, n) => n.place === p.place, { select: (n) => n.text })
+      .select((p) => p.note)
+      .toArray();
+
+    expect(byKeys).toEqual([["a", "c"], ["b"], []]);
+    expect(byPredicate).toEqual(["first", null, "third"]);
+    expectTypeOf(byKeys).toEqualTypeOf<string[][]>();
+    expectTypeOf(byPredicate).toEqualTypeOf<(string | null)[]>();
+  });
+
+  test("a predicate of one row is still rejected when options follow it", () => {
+    expect(() =>
+      // @ts-expect-error a join predicate takes both rows
+      from(places).joinOne({ note: notes }, (p) => p.place, { select: (n) => n.text }),
+    ).toThrow(TypeError);
+  });
+});

@@ -457,7 +457,7 @@ export const preferJoin: Rule = {
       index:
         "`{{index}}` is an index built to look rows up for every row of `{{outer}}`: a join written by hand. Use typesafeql: `from({{outer}}).{{operator}}(…)` on the collection `{{index}}` was built from.",
       compositeKey:
-        "`{{index}}` is read for every row of `{{outer}}` by a key glued into a string: a join on a composite key. Use typesafeql: `from({{outer}}).{{operator}}(…)` with an array key, `(row) => [row.a, row.b]`.",
+        '`{{index}}` is read for every row of `{{outer}}` by a key glued into a string: a join on a composite key. Use typesafeql: `from({{outer}}).{{operator}}(…)` with an array key, `(row) => [row.a, row.b]`, or columns `{ a: "x", b: "y" }`; where no join fits, an index from `toIndex((row) => [row.a, row.b])`.',
       indexes:
         "{{indexes}} are indexes read for every row of `{{outer}}`: joins written by hand. Use typesafeql: one join per index on `from({{outer}})`, with an array key, `(row) => [row.a, row.b]`, for a key glued into a string.",
       position:

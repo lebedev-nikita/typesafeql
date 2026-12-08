@@ -166,6 +166,9 @@ const none: unique symbol = Symbol("none");
  * as `orderBy` sorts: the row of the least key, `first(desc(key))` the row of the greatest (an
  * argmin or argmax). Ties keep input order, so the earliest of equal rows wins. `null` over no rows.
  */
+export function first<Row>(...keys: OrderKey<NoInfer<Row>>[]): Aggregate<Row, Row | null>;
+/** Outside a spec, the row type comes from the keys' selectors. */
+export function first<Row>(...keys: OrderKey<Row>[]): Aggregate<Row, Row | null>;
 export function first<Row>(...keys: OrderKey<Row>[]): Aggregate<Row, Row | null> {
   const compare = comparator(keys);
   return pick((row, best) => compare(row, best) < 0);
@@ -176,6 +179,9 @@ export function first<Row>(...keys: OrderKey<Row>[]): Aggregate<Row, Row | null>
  * `orderBy` sorts: the row of the greatest key. Ties keep input order, so the latest of equal rows
  * wins. `null` over no rows.
  */
+export function last<Row>(...keys: OrderKey<NoInfer<Row>>[]): Aggregate<Row, Row | null>;
+/** Outside a spec, the row type comes from the keys' selectors. */
+export function last<Row>(...keys: OrderKey<Row>[]): Aggregate<Row, Row | null>;
 export function last<Row>(...keys: OrderKey<Row>[]): Aggregate<Row, Row | null> {
   const compare = comparator(keys);
   return pick((row, best) => compare(row, best) >= 0);

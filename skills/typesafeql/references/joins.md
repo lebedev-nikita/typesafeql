@@ -15,9 +15,19 @@
 | `antiJoin`      | the rows that have no match, unchanged      | kept                  | nothing                              |
 | `crossJoin`     | one per element of the source               | not applicable        | the element                          |
 
-`join`, `leftJoin`, `joinMany`, `joinOne` and `joinOneUnsafe` take a sources object `{ alias: source }` and then either two key
-selectors, `(row) => key` and `(other) => key`, or one predicate `(row, other) => boolean`.
-`semiJoin` and `antiJoin` take the source bare, with no alias, and work on rows of any type. A
+`join`, `leftJoin`, `joinMany`, `joinOne` and `joinOneUnsafe` take a sources object
+`{ alias: source }` and then the condition in one of three forms:
+
+- column names: `"id"` for a column of that name on both sides, or pairs `{ productId: "id" }` of
+  a column of the row and one of the other row, several pairs for a composite key. They reach the
+  row's own columns only; a column of a joined side, `row.order.customerId`, needs a selector;
+- two key selectors, `(row) => key` and `(other) => key`;
+- one predicate `(row, other) => boolean`, for conditions other than equality.
+
+`joinMany`, `joinOne` and `joinOneUnsafe` take `{ select: (other) => value }` last, to put that
+value of each match under the alias instead of the whole row: `string[]` from `joinMany` where
+`.map((f) => f.quote)` followed it. `semiJoin` and `antiJoin` take the source bare, with no alias,
+and work on rows of any type. A
 source is any iterable: an array, a `Set`, another query. Iterating a `Map` gives `[key, value]`
 tuples; `entries(map)` gives `{ key, value }` rows instead. For two collections where both sides'
 unmatched rows matter, read [diffs](diffs.md).
@@ -35,11 +45,7 @@ declare const products: readonly Product[];
 declare const lines: readonly { productId: number; qty: number }[];
 
 const named = from(lines)
-  .leftJoin(
-    { product: products },
-    (line) => line.productId,
-    (product) => product.id,
-  )
+  .leftJoin({ product: products }, { productId: "id" })
   .select(({ product, ...line }) => ({ ...line, name: product?.name ?? "unknown" }))
   .toArray();
 ```
@@ -48,6 +54,22 @@ Use `leftJoin` to keep lines whose product is missing and `join` to drop them; `
 `product` without `| null`, which a `where` after a `leftJoin` does not. Where `Map.get` returned
 the last of several products with one id, the join gives one row per product: make the joined key
 unique first, or use `joinMany`.
+
+Where the lookup is not part of a pass over rows, such as a value read in a render function or a
+loop over fields, keep the index and build it with `toIndex`: its keys compare structurally, so a
+composite key needs no string glued from its parts.
+
+```ts
+import { from } from "typesafeql";
+
+declare const markRows: readonly { place: number; field: string; value: string }[];
+
+const marks = from(markRows).toIndex(
+  (m) => [m.place, m.field],
+  (m) => m.value,
+);
+const height = marks.get([3, "height"]); // string | null
+```
 
 When the code asserted the match, `productsById.get(line.productId)!`, a missing product was an
 error, and `join` would turn it into a silently dropped line. Use `joinOneUnsafe`: it types
@@ -61,12 +83,8 @@ declare const products: readonly { id: number; name: string }[];
 declare const lines: readonly { productId: number; qty: number }[];
 
 const named = from(lines)
-  .joinOneUnsafe(
-    { product: products },
-    (line) => line.productId,
-    (product) => product.id,
-  )
-  .select(({ product, qty }) => ({ name: product.name, qty }))
+  .joinOneUnsafe({ product: products }, { productId: "id" }, { select: (p) => p.name })
+  .select(({ product, qty }) => ({ name: product, qty }))
   .toArray();
 ```
 
@@ -85,17 +103,18 @@ const edits = [{ annotationId: "a" }, { annotationId: "b" }];
 const previous = from(edits)
   .joinOne(
     { previous: from(annotations).distinct("id") },
-    (edit) => edit.annotationId,
-    (annotation) => annotation.id,
+    { annotationId: "id" },
+    { select: (annotation) => annotation.text },
   )
-  .select((edit) => edit.previous?.text ?? null)
+  .select((edit) => edit.previous)
   .toArray();
 // ["first", null]
 ```
 
 ## Name every side of a multi-way join
 
-Start from a sources object so every side has an alias, and select the columns at the end:
+Start from a sources object so every side has an alias, and select the columns at the end. The
+keys are columns of the joined sides, so they take selectors:
 
 ```ts
 import { from } from "typesafeql";
@@ -129,7 +148,7 @@ Joining the same collection twice needs two aliases, such as `{ author: users }`
 ## Nest one-to-many with joinMany
 
 `joinMany` replaces `.filter` inside `.map`. A query is a source too, so nesting composes; a
-composite key is an array:
+composite key is several pairs of columns, or an array from a selector:
 
 ```ts
 import { from } from "typesafeql";
@@ -147,20 +166,10 @@ const tags = [
 ];
 
 const tagged = from(cases)
-  .joinMany(
-    { tags },
-    (c) => [c.runId, c.caseId],
-    (t) => [t.runId, t.caseId],
-  )
-  .select((c) => ({ label: c.label, runId: c.runId, tags: c.tags.map((t) => t.tag) }));
+  .joinMany({ tags }, { runId: "runId", caseId: "caseId" }, { select: (t) => t.tag })
+  .select((c) => ({ label: c.label, runId: c.runId, tags: c.tags }));
 
-const nested = from(runs)
-  .joinMany(
-    { cases: tagged },
-    (run) => run.id,
-    (c) => c.runId,
-  )
-  .toArray();
+const nested = from(runs).joinMany({ cases: tagged }, { id: "runId" }).toArray();
 // [
 //   { id: "r1", cases: [{ label: "A", runId: "r1", tags: ["x", "y"] }, { label: "B", runId: "r1", tags: [] }] },
 //   { id: "r2", cases: [{ label: "A2", runId: "r2", tags: ["z"] }] },
@@ -217,21 +226,9 @@ const users = [
 ];
 const sessions = [{ userId: 1 }, { userId: 1 }];
 
-const active = from(users)
-  .semiJoin(
-    sessions,
-    (user) => user.id,
-    (session) => session.userId,
-  )
-  .toArray();
+const active = from(users).semiJoin(sessions, { id: "userId" }).toArray();
 // [{ id: 1, name: "Ada" }], once however many sessions match
-const idle = from(users)
-  .antiJoin(
-    sessions,
-    (user) => user.id,
-    (session) => session.userId,
-  )
-  .toArray();
+const idle = from(users).antiJoin(sessions, { id: "userId" }).toArray();
 // [{ id: 2, name: "Linus" }]
 ```
 

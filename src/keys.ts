@@ -89,3 +89,35 @@ function isStructural(key: unknown): key is object {
     (Array.isArray(key) || key instanceof Date || isPlainObject(key))
   );
 }
+
+/**
+ * A read-only index from `Query.toIndex`: values looked up by keys compared structurally, as join
+ * keys are, so that a composite key `[a, b]` needs no string glued from its parts.
+ */
+export class Index<K, V> {
+  readonly #entries = new KeyMap<V>();
+  #size = 0;
+
+  /** @internal Use `Query.toIndex`. */
+  constructor(entries: Iterable<readonly [K, V]>) {
+    for (const [key, value] of entries) {
+      if (!this.#entries.has(key)) this.#size++;
+      this.#entries.set(key, value);
+    }
+  }
+
+  /** The value of the key, or `null` when no row had it. */
+  get(key: K): V | null {
+    return this.#entries.has(key) ? (this.#entries.get(key) as V) : null;
+  }
+
+  /** Whether some row had the key. */
+  has(key: K): boolean {
+    return this.#entries.has(key);
+  }
+
+  /** The number of distinct keys. */
+  get size(): number {
+    return this.#size;
+  }
+}

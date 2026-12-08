@@ -29,6 +29,10 @@ change to behaviour or types updates the README samples it affects in the same c
 - The alias check `NewAlias<S, Row>` stays intersected into the `sources` parameter, typed by the
   signature's own `S`. In a return type, a field, or a parameter of a signature not generic in `S`,
   it makes `Query` invariant.
+- A parameter that checks column names of `Row` against the other side, `KeyColumns<Row, …>`,
+  takes the other side's type from the signature's own source parameter, `ElementOf<S[keyof S]>`
+  or `ElementOf<I>` with `source: I`. Given a plain element type parameter, `KeyColumns<Row, U>`,
+  it makes `Query` invariant, with the same far-off errors.
 - `Aggregate` and `WindowFunction` carry a type-only brand (`src/brand.ts`). TypeScript counts ES
   private fields as keys when inferring a mapped type, so without it a bare `count()` passed where
   columns belong infers the columns `{ "#fold": … }` and compiles; `SomeColumns` rejects it by the

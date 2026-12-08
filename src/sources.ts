@@ -1,11 +1,12 @@
 import { single } from "./alias.ts";
-import { checkCondition, fullJoined, type Condition } from "./join.ts";
+import { conditionOf, fullJoined, type On } from "./join.ts";
 import { Query } from "./query.ts";
 import type {
   BothRows,
   DistinctAliases,
   ElementOf,
   Joined,
+  KeyColumns,
   OneAlias,
   OtherKey,
   Outer,
@@ -56,10 +57,18 @@ export function fullJoin<
   right: B,
   on: F & OneAlias<A> & OneAlias<B> & DistinctAliases<A, B> & BothRows<F>,
 ): Query<Outer<A & B>>;
+export function fullJoin<A extends Sources, B extends Sources>(
+  left: A,
+  right: B,
+  on: KeyColumns<ElementOf<A[keyof A]>, ElementOf<B[keyof B]>> &
+    OneAlias<A> &
+    OneAlias<B> &
+    DistinctAliases<A, B>,
+): Query<Outer<A & B>>;
 export function fullJoin(
   left: Sources,
   right: Sources,
-  ...condition: Condition<unknown, unknown>
+  ...on: On<unknown, unknown>
 ): Query<unknown> {
   const leftSource = single(left);
   const rightSource = single(right);
@@ -67,7 +76,7 @@ export function fullJoin(
     throw new TypeError(
       `The two sides of a full join need different aliases, got "${leftSource[0]}" twice`,
     );
-  checkCondition(condition);
+  const condition = conditionOf(on);
   return new Query(() => fullJoined(leftSource, rightSource, condition));
 }
 

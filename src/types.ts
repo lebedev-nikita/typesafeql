@@ -16,8 +16,8 @@ export type ElementOf<X> =
 /** One row of named sources: each alias holds an element of its source. */
 export type Joined<S> = { [A in keyof S]: ElementOf<S[A]> };
 
-/** Every column holds an array, as the matches of `joinMany`. */
-export type Many<T> = { [K in keyof T]: T[K][] };
+/** The one column of a join, named by the alias of `S`, holding `V`. */
+export type Aliased<S, V> = { [A in keyof S]: V };
 
 /** Every column may be `null`, as the unmatched side of an outer join. */
 export type Nullable<T> = { [K in keyof T]: T[K] | null };
@@ -63,6 +63,19 @@ export type OtherKey<U, K, R> = ((other: U) => R) &
   (Comparable<K, R> extends true
     ? unknown
     : CompileError<"the join keys of the two sides have different types">);
+
+/** The columns of `R` whose values can match a value of type `V`. */
+type MatchingColumn<V, R> = {
+  [C in keyof R]-?: Comparable<V, R[C]> extends true ? C : never;
+}[keyof R];
+
+/**
+ * Join keys given by column names: a column both rows have, or pairs `{ left: right }` of a column
+ * of `L` and one of `R`, the two of each pair of comparable types.
+ */
+export type KeyColumns<L, R> =
+  | { [C in keyof L & keyof R]: Comparable<L[C], R[C]> extends true ? C : never }[keyof L & keyof R]
+  | { readonly [C in keyof L]?: MatchingColumn<L[C], R> };
 
 /**
  * The aliases of `S` that are known columns of `Row`. An index signature on either side, as while
