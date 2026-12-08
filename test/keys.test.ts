@@ -1,6 +1,6 @@
 import { describe, expect, expectTypeOf, test } from "vite-plus/test";
 
-import { from } from "../src/index.ts";
+import { asc, from } from "../src/index.ts";
 
 describe("distinct", () => {
   test("keeps the first of equal rows, in input order", () => {
@@ -19,7 +19,7 @@ describe("distinct", () => {
 
   test("by a column keeps the first row of each value, whole, in the current order", () => {
     const rows = from(blocks)
-      .orderBy((block) => block.position)
+      .orderBy(asc((block) => block.position))
       .distinct("questionId")
       .toArray();
 

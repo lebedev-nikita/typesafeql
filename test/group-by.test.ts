@@ -1,6 +1,6 @@
 import { describe, expect, expectTypeOf, test } from "vite-plus/test";
 
-import { array, count, desc, from, sum } from "../src/index.ts";
+import { array, asc, count, desc, from, sum } from "../src/index.ts";
 
 type Sale = { shop: string; item: string; price: number };
 const sales: Sale[] = [
@@ -79,7 +79,7 @@ describe("groupBy", () => {
       .agg({ n: count() })
       .orderBy(
         desc((r) => r.n),
-        (r) => r.expected,
+        asc((r) => r.expected),
       )
       .first();
 

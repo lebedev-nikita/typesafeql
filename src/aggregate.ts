@@ -163,11 +163,12 @@ const none: unique symbol = Symbol("none");
 
 /**
  * The first row (SQL `FIRST_VALUE` over a frame), or with sort keys the first row in that order,
- * as `orderBy` sorts: the row of the least key, `first(desc(key))` the row of the greatest (an
- * argmin or argmax). Ties keep input order, so the earliest of equal rows wins. `null` over no rows.
+ * as `orderBy` sorts: `first(asc(key))` the row of the least key, `first(desc(key))` the row of
+ * the greatest (an argmin or argmax). Ties keep input order, so the earliest of equal rows wins.
+ * `null` over no rows.
  */
 export function first<Row>(...keys: OrderKey<NoInfer<Row>>[]): Aggregate<Row, Row | null>;
-/** Outside a spec, the row type comes from the keys' selectors. */
+/** Outside a spec, the row type comes from the selectors of the keys. */
 export function first<Row>(...keys: OrderKey<Row>[]): Aggregate<Row, Row | null>;
 export function first<Row>(...keys: OrderKey<Row>[]): Aggregate<Row, Row | null> {
   const compare = comparator(keys);
@@ -180,7 +181,7 @@ export function first<Row>(...keys: OrderKey<Row>[]): Aggregate<Row, Row | null>
  * wins. `null` over no rows.
  */
 export function last<Row>(...keys: OrderKey<NoInfer<Row>>[]): Aggregate<Row, Row | null>;
-/** Outside a spec, the row type comes from the keys' selectors. */
+/** Outside a spec, the row type comes from the selectors of the keys. */
 export function last<Row>(...keys: OrderKey<Row>[]): Aggregate<Row, Row | null>;
 export function last<Row>(...keys: OrderKey<Row>[]): Aggregate<Row, Row | null> {
   const compare = comparator(keys);

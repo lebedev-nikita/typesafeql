@@ -1,11 +1,11 @@
 import { describe, expect, expectTypeOf, test } from "vite-plus/test";
 
-import { asc, desc, from } from "../src/index.ts";
+import { asc, count, desc, first, from } from "../src/index.ts";
 
 describe("orderBy", () => {
-  test("sorts numbers numerically, ascending by default", () => {
+  test("sorts numbers numerically, ascending with asc", () => {
     const rows = from([{ n: 10 }, { n: 9 }, { n: 2 }])
-      .orderBy((row) => row.n)
+      .orderBy(asc((row) => row.n))
       .toArray();
 
     expect(rows).toEqual([{ n: 2 }, { n: 9 }, { n: 10 }]);
@@ -21,7 +21,7 @@ describe("orderBy", () => {
       { group: "a", n: 1, id: 5 },
     ])
       .orderBy(
-        (row) => row.group,
+        asc((row) => row.group),
         desc((row) => row.n),
       )
       .select((row) => row.id)
@@ -35,7 +35,7 @@ describe("orderBy", () => {
 
     expect(
       from(values)
-        .orderBy((n) => n)
+        .orderBy(asc((n) => n))
         .toArray(),
     ).toEqual([1, 2, 3, null, undefined]);
     expect(
@@ -48,7 +48,7 @@ describe("orderBy", () => {
   test("strings compare by UTF-16 code unit, not by locale", () => {
     expect(
       from(["b", "é", "a", "B"])
-        .orderBy((s) => s)
+        .orderBy(asc((s) => s))
         .toArray(),
     ).toEqual(["B", "a", "b", "é"]);
   });
@@ -58,17 +58,17 @@ describe("orderBy", () => {
 
     expect(
       from([day(3), day(1), day(2)])
-        .orderBy((d) => d)
+        .orderBy(asc((d) => d))
         .toArray(),
     ).toEqual([day(1), day(2), day(3)]);
     expect(
       from([10n, 9n, 2n])
-        .orderBy((n) => n)
+        .orderBy(asc((n) => n))
         .toArray(),
     ).toEqual([2n, 9n, 10n]);
     expect(
       from([true, false, true])
-        .orderBy((b) => b)
+        .orderBy(asc((b) => b))
         .toArray(),
     ).toEqual([false, true, true]);
   });
@@ -76,7 +76,7 @@ describe("orderBy", () => {
   test("NaN sorts after every other number", () => {
     expect(
       from([2, Number.NaN, 1, -Infinity])
-        .orderBy((n) => n)
+        .orderBy(asc((n) => n))
         .toArray(),
     ).toEqual([-Infinity, 1, 2, Number.NaN]);
   });
@@ -85,14 +85,14 @@ describe("orderBy", () => {
     const date = new Date(0);
     expect(
       from(["a", date, 2, true, 1n, 3])
-        .orderBy((v) => v)
+        .orderBy(asc((v) => v))
         .toArray(),
     ).toEqual([true, 1n, 2, 3, "a", date]);
   });
 
   test("a key that is not orderable is a type error", () => {
     // @ts-expect-error an object is not an orderable key
-    from([{ at: { x: 1 } }]).orderBy((row) => row.at);
+    from([{ at: { x: 1 } }]).orderBy(asc((row) => row.at));
   });
 
   test("sorts by column names, each with its direction written out", () => {
@@ -140,5 +140,20 @@ describe("orderBy", () => {
     expect(() => from([{ n: 1 }]).orderBy("n")).toThrow(
       new TypeError('Sort by asc("n") or desc("n"): a bare column name has no direction'),
     );
+  });
+
+  test("a bare selector needs its direction too: a type error, and a TypeError when built", () => {
+    const error = new TypeError(
+      "Sort by asc(selector) or desc(selector): a bare selector has no direction",
+    );
+
+    // @ts-expect-error write asc((row) => row.n)
+    expect(() => from([{ n: 1 }]).orderBy((row) => row.n)).toThrow(error);
+    expect(() =>
+      // @ts-expect-error write asc((row) => row.n)
+      from([{ n: 1 }]).window({ orderBy: (row) => row.n }, { all: count() }),
+    ).toThrow(error);
+    // @ts-expect-error write asc((row) => row.n)
+    expect(() => first((row: { n: number }) => row.n)).toThrow(error);
   });
 });

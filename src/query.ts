@@ -426,12 +426,15 @@ export class Query<Row> implements Iterable<Row> {
     const [over, columns] = args.length === 1 ? [{}, args[0]] : args;
     assertColumns(columns);
     if (over.frame !== undefined) checkFrame(over.frame);
+    // Checks the sort keys now rather than when the query runs.
+    if (over.orderBy !== undefined) comparator([over.orderBy].flat());
     return new Query(() => windowed(this, over, columns));
   }
 
   /**
-   * Sort the rows by the keys in turn (SQL `ORDER BY`); a bare selector sorts ascending, wrap it in
-   * `desc` to sort descending. The sort is stable. Strings compare by UTF-16 code unit (as `<`
+   * Sort the rows by the keys in turn (SQL `ORDER BY`), each `asc(key)` or `desc(key)` with a
+   * column name or a selector; a bare key, which has no direction, throws a `TypeError`. The sort
+   * is stable. Strings compare by UTF-16 code unit (as `<`
    * does, not by locale), numbers and bigints numerically, dates by time, `false` before `true`.
    * `null` and `undefined` sort last in both directions. Materialises the rows on every run.
    */
