@@ -549,7 +549,7 @@ export class Query<Row> implements Iterable<Row> {
   /**
    * Run the query into an {@link Index} from a key to the row, or to a value of the row, whose keys
    * compare structurally, as join keys do: `toIndex((r) => [r.a, r.b])` is looked up with
-   * `index.get([a, b])`. On a duplicate key the last row wins. For lookups outside a query; inside
+   * `index.get([a, b])`, which gives `null` for a key no row had. On a duplicate key the last row wins. For lookups outside a query; inside
    * one, join the rows instead.
    */
   toIndex<const K>(key: (row: Row) => K): Index<K, Row>;

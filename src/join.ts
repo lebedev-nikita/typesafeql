@@ -13,7 +13,7 @@ export type Condition<L, R> =
  * Throws when the predicate form gets a function of one parameter: the first of two key selectors
  * whose second is missing. As a predicate it would ignore the other row and accept every pair.
  */
-export function checkCondition<L, R>([on, rightKey]: Condition<L, R>): void {
+function checkCondition<L, R>([on, rightKey]: Condition<L, R>): void {
   if (rightKey === undefined && on.length === 1)
     throw new TypeError(
       "A join predicate takes both rows, (row, other) => …; pass two key selectors to join by key",

@@ -106,9 +106,9 @@ export class Index<K, V> {
     }
   }
 
-  /** The value of the key, or `undefined` when no row had it. */
-  get(key: K): V | undefined {
-    return this.#entries.get(key);
+  /** The value of the key, or `null` when no row had it. */
+  get(key: K): V | null {
+    return this.#entries.has(key) ? (this.#entries.get(key) as V) : null;
   }
 
   /** Whether some row had the key. */

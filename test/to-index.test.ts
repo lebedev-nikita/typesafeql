@@ -9,17 +9,17 @@ const marks = [
 ];
 
 describe("toIndex", () => {
-  test("looks values up by a composite key, compared structurally as join keys are", () => {
+  test("looks values up by a composite key, compared structurally as join keys are; null when absent", () => {
     const index = from(marks).toIndex(
       (m) => [m.place, m.field],
       (m) => m.value,
     );
 
     expect(index.get([1, "stance"])).toBe("wide");
-    expect(index.get([2, "stance"])).toBeUndefined();
+    expect(index.get([2, "stance"])).toBeNull();
     expect(index.has([2, "height"])).toBe(true);
     expect(index.size).toBe(3);
-    expectTypeOf(index.get([1, "height"])).toEqualTypeOf<string | undefined>();
+    expectTypeOf(index.get([1, "height"])).toEqualTypeOf<string | null>();
   });
 
   test("without a value, indexes the rows themselves", () => {
