@@ -1,12 +1,12 @@
 import { Aggregate, byKey, compile, type Spec } from "./aggregate.ts";
 import {
-  checkCondition,
+  conditionOf,
   crossJoined,
   joined,
   semiJoined,
   zipped,
-  type Condition,
   type JoinMode,
+  type On,
   type ZipMode,
 } from "./join.ts";
 import { KeyMap } from "./keys.ts";
@@ -17,6 +17,7 @@ import type {
   BothRows,
   ElementOf,
   Joined,
+  KeyColumns,
   Many,
   Merge,
   NewAlias,
@@ -109,8 +110,13 @@ export class Query<Row> implements Iterable<Row> {
     sources: S & NewAlias<S, Row>,
     on: F & OneAlias<S> & BothRows<F>,
   ): Query<Simplify<Row & Joined<S>>>;
-  join(sources: Sources, ...condition: Condition<Row, unknown>): Query<unknown> {
-    return this.#joined(sources, condition, "inner");
+  join<S extends Sources>(
+    this: Query<object>,
+    sources: S & NewAlias<S, Row>,
+    on: KeyColumns<Row, ElementOf<S[keyof S]>> & OneAlias<S>,
+  ): Query<Simplify<Row & Joined<S>>>;
+  join(sources: Sources, ...on: On<Row, unknown>): Query<unknown> {
+    return this.#joined(sources, on, "inner");
   }
 
   /**
@@ -128,8 +134,13 @@ export class Query<Row> implements Iterable<Row> {
     sources: S & NewAlias<S, Row>,
     on: F & OneAlias<S> & BothRows<F>,
   ): Query<Simplify<Row & Nullable<Joined<S>>>>;
-  leftJoin(sources: Sources, ...condition: Condition<Row, unknown>): Query<unknown> {
-    return this.#joined(sources, condition, "left");
+  leftJoin<S extends Sources>(
+    this: Query<object>,
+    sources: S & NewAlias<S, Row>,
+    on: KeyColumns<Row, ElementOf<S[keyof S]>> & OneAlias<S>,
+  ): Query<Simplify<Row & Nullable<Joined<S>>>>;
+  leftJoin(sources: Sources, ...on: On<Row, unknown>): Query<unknown> {
+    return this.#joined(sources, on, "left");
   }
 
   /**
@@ -147,8 +158,13 @@ export class Query<Row> implements Iterable<Row> {
     sources: S & NewAlias<S, Row>,
     on: F & OneAlias<S> & BothRows<F>,
   ): Query<Simplify<Row & Many<Joined<S>>>>;
-  joinMany(sources: Sources, ...condition: Condition<Row, unknown>): Query<unknown> {
-    return this.#joined(sources, condition, "many");
+  joinMany<S extends Sources>(
+    this: Query<object>,
+    sources: S & NewAlias<S, Row>,
+    on: KeyColumns<Row, ElementOf<S[keyof S]>> & OneAlias<S>,
+  ): Query<Simplify<Row & Many<Joined<S>>>>;
+  joinMany(sources: Sources, ...on: On<Row, unknown>): Query<unknown> {
+    return this.#joined(sources, on, "many");
   }
 
   /**
@@ -168,8 +184,13 @@ export class Query<Row> implements Iterable<Row> {
     sources: S & NewAlias<S, Row>,
     on: F & OneAlias<S> & BothRows<F>,
   ): Query<Simplify<Row & Nullable<Joined<S>>>>;
-  joinOne(sources: Sources, ...condition: Condition<Row, unknown>): Query<unknown> {
-    return this.#joined(sources, condition, "one");
+  joinOne<S extends Sources>(
+    this: Query<object>,
+    sources: S & NewAlias<S, Row>,
+    on: KeyColumns<Row, ElementOf<S[keyof S]>> & OneAlias<S>,
+  ): Query<Simplify<Row & Nullable<Joined<S>>>>;
+  joinOne(sources: Sources, ...on: On<Row, unknown>): Query<unknown> {
+    return this.#joined(sources, on, "one");
   }
 
   /**
@@ -189,8 +210,13 @@ export class Query<Row> implements Iterable<Row> {
     sources: S & NewAlias<S, Row>,
     on: F & OneAlias<S> & BothRows<F>,
   ): Query<Simplify<Row & Joined<S>>>;
-  joinOneUnsafe(sources: Sources, ...condition: Condition<Row, unknown>): Query<unknown> {
-    return this.#joined(sources, condition, "oneUnsafe");
+  joinOneUnsafe<S extends Sources>(
+    this: Query<object>,
+    sources: S & NewAlias<S, Row>,
+    on: KeyColumns<Row, ElementOf<S[keyof S]>> & OneAlias<S>,
+  ): Query<Simplify<Row & Joined<S>>>;
+  joinOneUnsafe(sources: Sources, ...on: On<Row, unknown>): Query<unknown> {
+    return this.#joined(sources, on, "oneUnsafe");
   }
 
   /**
@@ -207,8 +233,9 @@ export class Query<Row> implements Iterable<Row> {
     source: Iterable<U>,
     on: F & BothRows<F>,
   ): Query<Row>;
-  semiJoin(source: Iterable<unknown>, ...condition: Condition<Row, unknown>): Query<Row> {
-    checkCondition(condition);
+  semiJoin<I extends Iterable<unknown>>(source: I, on: KeyColumns<Row, ElementOf<I>>): Query<Row>;
+  semiJoin(source: Iterable<unknown>, ...on: On<Row, unknown>): Query<Row> {
+    const condition = conditionOf(on);
     return new Query(() => semiJoined(this, source, condition, true));
   }
 
@@ -226,8 +253,9 @@ export class Query<Row> implements Iterable<Row> {
     source: Iterable<U>,
     on: F & BothRows<F>,
   ): Query<Row>;
-  antiJoin(source: Iterable<unknown>, ...condition: Condition<Row, unknown>): Query<Row> {
-    checkCondition(condition);
+  antiJoin<I extends Iterable<unknown>>(source: I, on: KeyColumns<Row, ElementOf<I>>): Query<Row>;
+  antiJoin(source: Iterable<unknown>, ...on: On<Row, unknown>): Query<Row> {
+    const condition = conditionOf(on);
     return new Query(() => semiJoined(this, source, condition, false));
   }
 
@@ -284,9 +312,9 @@ export class Query<Row> implements Iterable<Row> {
     return new Query(() => zipped(this, alias, right, mode));
   }
 
-  #joined(sources: Sources, condition: Condition<Row, unknown>, mode: JoinMode): Query<unknown> {
+  #joined(sources: Sources, on: On<Row, unknown>, mode: JoinMode): Query<unknown> {
     const [alias, right] = single(sources);
-    checkCondition(condition);
+    const condition = conditionOf(on);
     return new Query(() => joined(this, alias, right, condition, mode));
   }
 

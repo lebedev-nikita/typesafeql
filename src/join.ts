@@ -20,6 +20,46 @@ export function checkCondition<L, R>([on, rightKey]: Condition<L, R>): void {
     );
 }
 
+/**
+ * Join keys given by column names: one name that both rows have, or pairs `{ left: right }` of a
+ * left column and a right one, several pairs making a composite key.
+ */
+export type Columns = PropertyKey | object;
+
+/** The condition as the join methods take it: key selectors, a predicate, or column names. */
+export type On<L, R> = Condition<L, R> | readonly [columns: Columns];
+
+/** The condition of a join, column names turned into key selectors; throws on a malformed one. */
+export function conditionOf<L, R>(on: On<L, R>): Condition<L, R> {
+  const [columns] = on;
+  if (typeof columns === "function") {
+    checkCondition(on as Condition<L, R>);
+    return on as Condition<L, R>;
+  }
+  if (typeof columns !== "object") return byColumns([columns], [columns]);
+  const pairs = Object.entries(columns as Readonly<Record<string, PropertyKey>>);
+  if (pairs.length === 0)
+    throw new TypeError("A join on columns needs at least one pair { leftColumn: rightColumn }");
+  return byColumns(
+    pairs.map(([left]) => left),
+    pairs.map(([, right]) => right),
+  );
+}
+
+/** Key selectors reading the columns: the value of one column, or an array of several. */
+function byColumns<L, R>(
+  lefts: readonly PropertyKey[],
+  rights: readonly PropertyKey[],
+): Condition<L, R> {
+  const read =
+    (names: readonly PropertyKey[]) =>
+    (row: unknown): unknown => {
+      const columns = row as Record<PropertyKey, unknown>;
+      return names.length === 1 ? columns[names[0]!] : names.map((name) => columns[name]);
+    };
+  return [read(lefts), read(rights)];
+}
+
 /** The positions of the right rows that match a left row, in right order. */
 type Matches<L> = (row: L) => readonly number[];
 
