@@ -372,3 +372,49 @@ export function collectsRows(value: Node, context: Context, seen = new Set<Varia
   seen.add(variable);
   return valuesOf(variable).some((written) => collectsRows(written, context, seen));
 }
+
+/** A module constant by naming convention, `THEMES`, for a binding whose initializer is elsewhere. */
+const CONSTANT_NAME = /^[A-Z][A-Z\d]*(?:_[A-Z\d]+)*$/;
+
+/** Calls that list the keys, values or entries of an object: the pass is over the object itself. */
+const OBJECT_LISTS = new Set(["keys", "values", "entries"]);
+
+/** Whether an expression is an array literal of its own elements, nothing spread into it. */
+const isListLiteral = (node: Node): boolean =>
+  node.type === "ArrayExpression" &&
+  node.elements.every((element) => element?.type !== "SpreadElement");
+
+/** The initializer of a variable declared `const`, or `null`. */
+function constInit(variable: Variable): Node | null {
+  const declarator = variable.defs[0]?.node;
+  if (declarator?.type !== "VariableDeclarator" || !declarator.init) return null;
+  const declaration = declarator.parent;
+  return declaration?.type === "VariableDeclaration" && declaration.kind === "const"
+    ? unwrap(declarator.init)
+    : null;
+}
+
+/**
+ * Whether a variable holds a constant written out in the code: a `const` initialized with an array
+ * or object literal, or an imported constant named in upper case.
+ */
+function isConstant(variable: Variable): boolean {
+  if (variable.defs[0]?.type === "ImportBinding") return CONSTANT_NAME.test(variable.name);
+  const init = constInit(variable);
+  return init !== null && (init.type === "ObjectExpression" || isListLiteral(init));
+}
+
+/**
+ * Whether a pass goes over a small fixed list: an array literal, or a constant written out in the
+ * code, or its `Object.keys`, `values` or `entries`. Matching rows against each item of such a
+ * list splits them over a known domain, which a join does not state better.
+ */
+export function isFixedList(source: Node, context: Context): boolean {
+  let list = unwrap(source);
+  const call = methodCall(list);
+  if (call && isNamed(call.object, "Object") && OBJECT_LISTS.has(call.method) && call.args[0])
+    list = unwrap(call.args[0]);
+  if (list.type === "ArrayExpression") return isListLiteral(list);
+  const variable = resolve(list, context);
+  return variable !== null && isConstant(variable);
+}

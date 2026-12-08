@@ -8,6 +8,7 @@ import {
   firstIn,
   inBrowserPage,
   inside,
+  isFixedList,
   isFill,
   isFunction,
   isMutated,
@@ -20,6 +21,7 @@ import {
   rootVariable,
   show,
   unwrap,
+  type FunctionNode,
   type Iteration,
   type MethodCall,
   type Node,
@@ -35,8 +37,6 @@ const SCANS = new Map<string, string | null>([
   ["filter", "joinMany"],
   ["some", null],
 ]);
-
-const COMPARISONS = new Set(["===", "!==", "==", "!=", "<", "<=", ">", ">="]);
 
 /** Whether the value of the expression is negated: `!expression`, through chains and casts. */
 function isNegated(node: Node): boolean {
@@ -194,52 +194,6 @@ function isOwnCollection(collection: Node, iteration: Iteration, context: Contex
   return declaredIn(root, iteration.node) || filledIn(root, iteration.node);
 }
 
-/** A module constant by naming convention, `THEMES`, for a binding whose initializer is elsewhere. */
-const CONSTANT_NAME = /^[A-Z][A-Z\d]*(?:_[A-Z\d]+)*$/;
-
-/** Calls that list the keys, values or entries of an object: the pass is over the object itself. */
-const OBJECT_LISTS = new Set(["keys", "values", "entries"]);
-
-/** Whether an expression is an array literal of its own elements, nothing spread into it. */
-const isListLiteral = (node: Node): boolean =>
-  node.type === "ArrayExpression" &&
-  node.elements.every((element) => element?.type !== "SpreadElement");
-
-/** The initializer of a variable declared `const`, or `null`. */
-function constInit(variable: Variable): Node | null {
-  const declarator = variable.defs[0]?.node;
-  if (declarator?.type !== "VariableDeclarator" || !declarator.init) return null;
-  const declaration = declarator.parent;
-  return declaration?.type === "VariableDeclaration" && declaration.kind === "const"
-    ? unwrap(declarator.init)
-    : null;
-}
-
-/**
- * Whether a variable holds a constant written out in the code: a `const` initialized with an array
- * or object literal, or an imported constant named in upper case.
- */
-function isConstant(variable: Variable): boolean {
-  if (variable.defs[0]?.type === "ImportBinding") return CONSTANT_NAME.test(variable.name);
-  const init = constInit(variable);
-  return init !== null && (init.type === "ObjectExpression" || isListLiteral(init));
-}
-
-/**
- * Whether a pass goes over a small fixed list: an array literal, or a constant written out in the
- * code, or its `Object.keys`, `values` or `entries`. Matching rows against each item of such a
- * list splits them over a known domain, which a join does not state better.
- */
-function isFixedList(source: Node, context: Context): boolean {
-  let list = unwrap(source);
-  const call = methodCall(list);
-  if (call && isNamed(call.object, "Object") && OBJECT_LISTS.has(call.method) && call.args[0])
-    list = unwrap(call.args[0]);
-  if (list.type === "ArrayExpression") return isListLiteral(list);
-  const variable = resolve(list, context);
-  return variable !== null && isConstant(variable);
-}
-
 /** Statements and expressions that branch on their `test`. */
 const BRANCHES = new Set([
   "IfStatement",
@@ -288,6 +242,76 @@ function carriesState(iteration: Iteration): boolean {
   });
 }
 
+/** The operands of the top-level `&&` chain of a condition. */
+function conjuncts(condition: Node): Node[] {
+  const node = unwrap(condition);
+  if (node.type === "LogicalExpression" && node.operator === "&&")
+    return [...conjuncts(node.left), ...conjuncts(node.right)];
+  return [node];
+}
+
+const EQUALS = new Set(["===", "=="]);
+
+/** The two sides of an equality. */
+type Equality = { readonly left: Node; readonly right: Node };
+
+/**
+ * The equalities between `a` and `b` that a condition requires, among the operands of its `&&`
+ * chain: the keys a hash join matches on. An equality under `||` is not required.
+ */
+function keyEqualities(
+  condition: Node,
+  a: readonly Variable[],
+  b: readonly Variable[],
+): Equality[] {
+  return conjuncts(condition).flatMap((node) => {
+    if (node.type !== "BinaryExpression" || !EQUALS.has(node.operator)) return [];
+    const crosses =
+      (mentions(node.left, a) && mentions(node.right, b)) ||
+      (mentions(node.right, a) && mentions(node.left, b));
+    return crosses ? [{ left: node.left, right: node.right }] : [];
+  });
+}
+
+/** What a predicate returns: its expression body, or the arguments of its top-level returns. */
+function results(predicate: FunctionNode): Node[] {
+  const { body } = predicate;
+  if (body?.type !== "BlockStatement") return body ? [body] : [];
+  return body.body.flatMap((statement) =>
+    statement.type === "ReturnStatement" && statement.argument ? [statement.argument] : [],
+  );
+}
+
+/**
+ * Whether `side` is the whole row of the pass, bound to a parameter as it is rather than
+ * destructured: the pass goes over a list of keys, not of records.
+ */
+function isBareRow(side: Node, rows: readonly Variable[], context: Context): boolean {
+  const variable = resolve(unwrap(side), context);
+  if (variable === null || !rows.includes(variable)) return false;
+  const parent = variable.defs[0]?.name.parent?.type;
+  return parent !== "ArrayPattern" && parent !== "Property";
+}
+
+/**
+ * Whether a search matches the rows of a pass as a join does: its predicate requires a key
+ * equality between the two rows. A `filter` whose keys are the whole rows of a pass over a list of
+ * keys splits a collection over that list instead, a grouping.
+ */
+function joinsOnKey(
+  call: MethodCall,
+  predicate: FunctionNode,
+  pass: Iteration,
+  context: Context,
+): boolean {
+  const other = context.sourceCode.getDeclaredVariables(predicate);
+  const keys = results(predicate).flatMap((result) => keyEqualities(result, other, pass.rows));
+  if (keys.length === 0) return false;
+  const bare = (key: Equality) =>
+    isBareRow(key.left, pass.rows, context) || isBareRow(key.right, pass.rows, context);
+  return call.method !== "filter" || !keys.every(bare);
+}
+
 /** Whether a use of a row is an operand of `!==`, which only excludes a value. */
 function excludes(identifier: Node): boolean {
   const user = identifier.parent;
@@ -328,7 +352,7 @@ function matchesOn(predicate: Node, rows: readonly Variable[]): boolean {
 
 /** The comparison `node` is, when it involves a row of the outer pass. */
 function comparisonWith(node: Node, outer: readonly Variable[]): Node | null {
-  if (node.type !== "BinaryExpression" || !COMPARISONS.has(node.operator)) return null;
+  if (node.type !== "BinaryExpression" || !EQUALS.has(node.operator)) return null;
   return mentions(node, outer) ? node : null;
 }
 
@@ -337,7 +361,8 @@ function selects(identifier: Node, outer: readonly Variable[], body: Node): bool
   let comparison: Node | null = null;
   for (let node = identifier.parent; node; node = node.parent) {
     comparison ??= comparisonWith(node, outer);
-    if (comparison && node.type === "IfStatement" && inside(comparison, node.test)) return true;
+    if (comparison && node.type === "IfStatement" && conjuncts(node.test).includes(comparison))
+      return true;
     if (node === body) break;
   }
   return false;
@@ -420,14 +445,17 @@ export const preferJoin: Rule = {
       const [predicate] = call.args;
       if (!predicate || !isFunction(predicate) || predicate.params.length === 0) return null;
       const iteration = iterationOf(call.node, context);
-      if (!iteration || isAlgorithm(iteration)) return null;
-      return matchesOn(predicate, iteration.rows) ? iteration : null;
+      if (!iteration || isAlgorithm(iteration) || !matchesOn(predicate, iteration.rows))
+        return null;
+      return joinsOnKey(call, predicate, iteration, context) ? iteration : null;
     }
 
     function scan(call: MethodCall, attaches: string | null): void {
       const iteration = searchedIn(call);
       const operator = iteration && operatorIn(iteration, call.node, attaches);
       if (!iteration || !operator || isOwnCollection(call.object, iteration, context)) return;
+      // A miss that throws the author's own error keeps it: no join carries the message.
+      if (throwsWithout(valueOf(call.node), context)) return;
       if (operator === "leftJoin" && isAsserted(call.node, context))
         return reportAsserted(
           call.node,
@@ -477,6 +505,7 @@ export const preferJoin: Rule = {
       if (index.origin === null) return context.report({ node, messageId: "compositeKey", data });
       // Many rows per key attach as an array; in a filter the read only keeps or drops the row.
       const operator = index.origin.rows === "many" && join === "leftJoin" ? "joinMany" : join;
+      if (throwsWithout(valueOf(node), context)) return;
       if (operator === "leftJoin" && isAsserted(node, context)) {
         const read = node.type === "CallExpression" ? `${index.name}.get(…)` : `${index.name}[…]`;
         return reportAsserted(node, read, iteration);

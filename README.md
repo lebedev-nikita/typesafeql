@@ -132,6 +132,8 @@ Plain JavaScript is enough for:
 - a single `map`, `filter`, `sort`, `find` or `reduce`;
 - one `Object.groupBy` or `Map.groupBy` without aggregates;
 - one lookup in a `Map`;
+- one search on a range, an offset or membership in an array, or a split of one collection over a
+  list of keys, with nothing else relational around it;
 - asynchronous streams: materialise them into an array first;
 - data that lives in a database: query it there;
 - domain algorithms that are not a change of data shape;
@@ -251,7 +253,8 @@ the last row are ignored; add `notNull(alias)` to stop at the shorter side.
 `join` drops a row without a match silently, and `joinOne` gives it `null`. Where the code before
 asserted the match, `byId.get(row.id)!` or `find(…)!`, use `joinOneUnsafe`: it throws a
 `RangeError` on a row with no match or several, so missing or duplicated data still fails loudly.
-`zipUnsafe` likewise throws on sides of different lengths.
+`zipUnsafe` likewise throws on sides of different lengths. Where several rows share a key and the first should win, as
+`find` returns it, join `from(source).distinct(key)`, which keeps one row per key.
 
 ```ts
 import { from } from "typesafeql";
@@ -629,12 +632,12 @@ code TypesafeQL should replace. Enable it in `.oxlintrc.json`:
 block of a Vite+ config, or pass it to `extends` in `oxlint.config.ts`. The plugin loads in ESLint 9
 too, as `plugins: { typesafeql }` with its default export.
 
-| Rule              | Reports                                                                                                                                                                                                                                                                                                                                                  | Points to                                                   |
-| ----------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------- |
-| `prefer-join`     | `find` or `filter` over another collection inside `map`, `flatMap`, `forEach`, `reduce` or `for…of`; a `Map` or object index built from one collection and read for every row of another; a lookup by a key glued into a string; nested `for…of` loops whose `if` compares the two rows; any of these whose match the code asserts with `!` or a `throw` | `join`, `leftJoin`, `joinMany`, `joinOneUnsafe`, array keys |
-| `prefer-group-by` | a `Map` or an object whose entries are read and updated for every row: counters, sums, text joined per key                                                                                                                                                                                                                                               | `groupBy(…).agg(…)`, `byKey`, `recordUnsafe`                |
-| `prefer-agg`      | three or more separate passes that each compute a total over one collection: `reduce`, `filter(…).length`, `Math.max(...rows.map(…))`                                                                                                                                                                                                                    | one `agg({ … })`                                            |
-| `prefer-window`   | `rows[index - 1]` or `rows[index + 1]` inside a callback over the same `rows`, compared with the current row on one column while another of its columns is read: the previous or next row of the same group                                                                                                                                              | `window` with `partitionBy` and `lag` or `lead`             |
+| Rule              | Reports                                                                                                                                                                                                                                                                                                                                                                | Points to                                                   |
+| ----------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------- |
+| `prefer-join`     | `find` or `filter` over another collection inside `map`, `flatMap`, `forEach`, `reduce` or `for…of`, matching on a key; a `Map` or object index built from one collection and read for every row of another; a lookup by a key glued into a string; nested `for…of` loops whose `if` matches the two rows on a key; any of these whose match the code asserts with `!` | `join`, `leftJoin`, `joinMany`, `joinOneUnsafe`, array keys |
+| `prefer-group-by` | a `Map` or an object whose entries are read and updated for every row: counters, sums, text joined per key                                                                                                                                                                                                                                                             | `groupBy(…).agg(…)`, `byKey`, `recordUnsafe`                |
+| `prefer-agg`      | three or more separate passes that each compute a total over one collection: `reduce`, `filter(…).length`, `Math.max(...rows.map(…))`                                                                                                                                                                                                                                  | one `agg({ … })`                                            |
+| `prefer-window`   | `rows[index - 1]` or `rows[index + 1]` inside a callback over the same `rows`, compared with the current row on one column while another of its columns is read: the previous or next row of the same group                                                                                                                                                            | `window` with `partitionBy` and `lag` or `lead`             |
 
 Two rules take options. `prefer-join` with `{ "semiJoins": true }` also reports a search or lookup
 that only keeps or drops rows, such as `users.filter((u) => orders.some((o) => o.userId === u.id))`;
@@ -644,13 +647,18 @@ lowers its threshold from three passes.
 The rules stay silent on what plain JavaScript does well: collecting rows into arrays per key,
 building an index, a lookup in a `Map` the function was given or fills on demand as a cache, a
 search of a collection the row itself holds or selects, a list the loop itself grows, a neighbour
-read by position in one pass over one array, a pass over
-a small fixed list (an array literal, or a constant written out in the code), a scan that carries
-a state from row to row, and code that runs in a browser page through `page.evaluate` and the like.
+read by position in one pass over one array, a pass over a small fixed list (an array literal, or
+a constant written out in the code), a collection split over a list of keys, a scan that carries a
+state from row to row, and code that runs in a browser page through `page.evaluate` and the like.
+`prefer-join` reports a search or nested loops only when they match the two rows on a key, an
+equality among the `&&` of the condition: one on ranges, offsets, membership in an array or
+alternatives under `||` is as long written as a join, and is left alone. So is a search whose miss
+throws an error of the author's own, `if (!match) throw new Error(…)`.
 
 An oxlint JS plugin has no type information, so the rules go by the shape of the code, and part of
-what they report is better left as it is: in one 70,000-line codebase about a third of the reports
-stayed. Keep them at `warn` rather than failing a build on them. Silence a report on the spot,
+what they report is better left as it is: in one 70,000-line codebase, 9 of 47 reports stayed,
+4 of them in tests and rendering code. Keep the rules at `warn` rather than failing a build on
+them. Silence a report on the spot,
 with the reason, `// oxlint-disable-next-line typesafeql/prefer-join -- runs per frame`, and turn the rules off for code the library does not suit as a whole, such as tests that assert
 row by row and rendering hot paths, with `overrides` in `.oxlintrc.json`:
 

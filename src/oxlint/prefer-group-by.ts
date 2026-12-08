@@ -5,6 +5,7 @@ import {
   entryRead,
   inBrowserPage,
   inside,
+  isFixedList,
   iterationsOf,
   keyExpression,
   mentions,
@@ -23,7 +24,9 @@ const ARITHMETIC = new Set(["+=", "-=", "*=", "/=", "%=", "**="]);
 /** The pass whose rows give the key, looking outwards from `node`. */
 function passKeyedBy(node: Node, key: Node, context: Context): Iteration | null {
   for (const pass of iterationsOf(node, context))
-    if (mentions(keyExpression(key, pass, context), pass.rows)) return pass;
+    if (mentions(keyExpression(key, pass, context), pass.rows))
+      // Keys from a fixed list of columns add records column by column, not totals per key.
+      return isFixedList(pass.source, context) ? null : pass;
   return null;
 }
 

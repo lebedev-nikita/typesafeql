@@ -7,7 +7,7 @@ metadata:
     Decide whether TypesafeQL fits an in-memory data transformation, then write correct, idiomatic TypesafeQL on the first try: joins, grouped and nested aggregates, full-join diffs and window functions, with the rules and compile errors that differ from SQL and lodash habits.
   type: core
   library: typesafeql
-  library_version: "0.2.0"
+  library_version: "0.2.1"
 sources:
   - src/*.ts
   - src/oxlint/*.ts
@@ -39,6 +39,9 @@ Write plain JavaScript for:
 - a single `map`, `filter`, `sort`, `find` or `reduce`;
 - one `Object.groupBy` or `Map.groupBy` without aggregates;
 - one lookup in a `Map`;
+- one search on a range, an offset or membership in an array (`find((q) => q.start <= x)`), or a
+  split of one collection over a list of keys, with nothing else relational around it: a join on a
+  predicate is the same scan and longer;
 - asynchronous streams: TypesafeQL is synchronous, so collect the data into an array first and
   query the array;
 - data that lives in a database: query it there;

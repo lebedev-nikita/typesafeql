@@ -5,6 +5,16 @@ const accumulate = (rows: string) => ({ messageId: "accumulate", data: { rows } 
 tester.run("prefer-group-by", rule("prefer-group-by"), {
   valid: [
     {
+      name: "records added column by column over a fixed list of columns",
+      code: `
+        const columns = [{ key: "low" }, { key: "high" }] as const;
+        for (const row of rows) {
+          const previous = merged.get(row.id);
+          for (const { key } of columns) previous.counts[key] += row.counts[key];
+        }
+      `,
+    },
+    {
       name: "code that runs in a browser page",
       code: `
         await page.evaluate(() => {
