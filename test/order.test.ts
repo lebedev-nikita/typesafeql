@@ -1,0 +1,97 @@
+import { describe, expect, expectTypeOf, test } from "vite-plus/test";
+
+import { desc, from } from "../src/index.ts";
+
+describe("orderBy", () => {
+  test("sorts numbers numerically, ascending by default", () => {
+    const rows = from([{ n: 10 }, { n: 9 }, { n: 2 }])
+      .orderBy((row) => row.n)
+      .toArray();
+
+    expect(rows).toEqual([{ n: 2 }, { n: 9 }, { n: 10 }]);
+    expectTypeOf(rows).toEqualTypeOf<{ n: number }[]>();
+  });
+
+  test("sorts by later keys within equal earlier ones, keeping the input order of ties", () => {
+    const rows = from([
+      { group: "a", n: 1, id: 1 },
+      { group: "b", n: 2, id: 2 },
+      { group: "a", n: 3, id: 3 },
+      { group: "b", n: 2, id: 4 },
+      { group: "a", n: 1, id: 5 },
+    ])
+      .orderBy(
+        (row) => row.group,
+        desc((row) => row.n),
+      )
+      .select((row) => row.id)
+      .toArray();
+
+    expect(rows).toEqual([3, 1, 5, 2, 4]);
+  });
+
+  test("null and undefined sort last, ascending and descending alike", () => {
+    const values = [2, null, 1, undefined, 3];
+
+    expect(
+      from(values)
+        .orderBy((n) => n)
+        .toArray(),
+    ).toEqual([1, 2, 3, null, undefined]);
+    expect(
+      from(values)
+        .orderBy(desc((n) => n))
+        .toArray(),
+    ).toEqual([3, 2, 1, null, undefined]);
+  });
+
+  test("strings compare by UTF-16 code unit, not by locale", () => {
+    expect(
+      from(["b", "é", "a", "B"])
+        .orderBy((s) => s)
+        .toArray(),
+    ).toEqual(["B", "a", "b", "é"]);
+  });
+
+  test("dates compare by time, bigints numerically, false before true", () => {
+    const day = (d: number) => new Date(Date.UTC(2026, 0, d));
+
+    expect(
+      from([day(3), day(1), day(2)])
+        .orderBy((d) => d)
+        .toArray(),
+    ).toEqual([day(1), day(2), day(3)]);
+    expect(
+      from([10n, 9n, 2n])
+        .orderBy((n) => n)
+        .toArray(),
+    ).toEqual([2n, 9n, 10n]);
+    expect(
+      from([true, false, true])
+        .orderBy((b) => b)
+        .toArray(),
+    ).toEqual([false, true, true]);
+  });
+
+  test("NaN sorts after every other number", () => {
+    expect(
+      from([2, Number.NaN, 1, -Infinity])
+        .orderBy((n) => n)
+        .toArray(),
+    ).toEqual([-Infinity, 1, 2, Number.NaN]);
+  });
+
+  test("keys of different types sort by type: booleans, numbers, strings, dates", () => {
+    const date = new Date(0);
+    expect(
+      from(["a", date, 2, true, 1n, 3])
+        .orderBy((v) => v)
+        .toArray(),
+    ).toEqual([true, 1n, 2, 3, "a", date]);
+  });
+
+  test("a key that is not orderable is a type error", () => {
+    // @ts-expect-error an object is not an orderable key
+    from([{ at: { x: 1 } }]).orderBy((row) => row.at);
+  });
+});

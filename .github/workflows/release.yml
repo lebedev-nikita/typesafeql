@@ -1,0 +1,45 @@
+# Publishes the package to npm when a version tag such as v0.2.0 is pushed, through npm trusted
+# publishing: npm accepts this workflow's OIDC identity instead of a token, and attaches provenance.
+# npmjs.com must name this file, release.yml, as the package's trusted publisher.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions: {}
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write # the OIDC token npm exchanges for a publish credential
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # The skill checks in `just ci` compare against the commit of the last recorded review.
+          fetch-depth: 0
+      # No caches in a release build: every tool and dependency comes from its pinned source.
+      - uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
+        with:
+          cache: false
+      - uses: voidzero-dev/setup-vp@cab1ab9eaff52d4857875f4f2c016e36af8f2c76 # v1.22.0
+        with:
+          node-version: "24"
+          run-install: false
+      - name: Check that the tag names the version in package.json
+        run: |
+          version=$(node -p 'require("./package.json").version')
+          if [ "$GITHUB_REF_NAME" != "v$version" ]; then
+            echo "The tag $GITHUB_REF_NAME does not match the package version $version." >&2
+            exit 1
+          fi
+      - run: just ci
+      - run: just package "$RUNNER_TEMP/package.tgz"
+      # npm, not Bun, publishes: `bun publish` supports neither OIDC nor provenance. It runs outside
+      # the checkout because npm refuses to work in a project whose devEngines name Bun.
+      - name: Publish
+        working-directory: ${{ runner.temp }}
+        run: npx --yes npm@11.21.3 publish ./package.tgz

@@ -1,0 +1,205 @@
+# domain_map.yaml
+# Library: typesafeql
+# Version: 0.1.0
+# Date: 2026-12-08
+# Status: draft (first batch; one skill)
+
+library:
+  name: typesafeql
+  version: 0.1.0
+  description: SQL-inspired, type-safe transformations of in-memory arrays, iterables and objects
+  primary_framework: framework-agnostic
+
+domains:
+  - name: Relational transformations of in-memory data
+    slug: relational-transforms
+    description: >-
+      Combining and summarising in-memory collections the way SQL does (joins, grouped aggregates,
+      full-join diffs, window functions), and deciding when that is the right tool rather than
+      plain JavaScript.
+
+skills:
+  - name: typesafeql
+    slug: typesafeql
+    domain: relational-transforms
+    description: >-
+      Decide whether an in-memory transformation is relational, then write or refactor it as a
+      TypesafeQL query and fix the compile errors the library reports.
+    type: core
+    covers:
+      - from, entries, fullJoin
+      - Query.where, select, join, leftJoin, joinMany, semiJoin, antiJoin, crossJoin
+      - Query.groupBy().agg, Query.agg, window, orderBy, desc, distinct, limit, offset, pipe
+      - Query.first, toArray, toMap, toRecord
+      - count, sum, avg, min, max, first, last, array, every, some, filter, derive, byKey, record,
+        aggregate
+      - rowNumber, rank, denseRank, lag, lead, windowFunction, Over.frame
+      - compile-time errors encoded by OneAlias, NewAlias, OtherKey, BothRows, DistinctAliases,
+        SomeColumns
+      - typesafeql/oxlint plugin with the rules prefer-join, prefer-group-by, prefer-agg and
+        prefer-window, and its recommended configuration
+    tasks:
+      - Decide whether an in-memory data transformation should use TypesafeQL or plain JavaScript
+      - Match rows of two or more collections by key or by condition and combine them (join,
+        leftJoin, joinMany, semiJoin, antiJoin, crossJoin)
+      - Group rows and compute several aggregates in one pass, including nested breakdowns
+        (groupBy().agg, byKey, record, filter, derive)
+      - Diff two collections into added, removed and changed rows (fullJoin)
+      - Rank rows per group, take top-N with ties, compute running totals and previous or next
+        values (window functions)
+      - Fix TypesafeQL compile errors
+      - Act on a typesafeql/prefer-* lint diagnostic, or run the lint rules to find where the
+        library applies in a codebase
+    reference_candidates:
+      - topic: joins
+        reason: six join operators, key versus predicate matching, nesting with joinMany
+      - topic: aggregates
+        reason: eleven aggregates, wrapping modifiers and nested specs with byKey and record
+      - topic: diffs
+        reason: fullJoin's union row type and its narrowing
+      - topic: windows
+        reason: partitions, ordering, row-offset frames and five window functions
+      - topic: lint
+        reason: >-
+          four rules and their messages mapped to operators, when to silence a report, and how to
+          enable the plugin; needed only when a diagnostic or a codebase-wide search is the task
+    failure_modes:
+      - mistake: Using TypesafeQL for a non-relational transformation
+        mechanism: >-
+          A single map, filter or groupBy, an async stream or a hot loop gains nothing from a
+          query and, for streams, cannot run: the library is synchronous.
+        wrong_pattern: |
+          const names = from(users).select((u) => u.name).toArray();
+        correct_pattern: |
+          const names = users.map((u) => u.name);
+        source: maintainer decision (fit criteria agreed for the first batch); src/query.ts
+        priority: HIGH
+        status: active
+      - mistake: Chaining aggregate modifiers
+        mechanism: Aggregates have no methods; filter and derive wrap an aggregate or a spec.
+        wrong_pattern: |
+          .agg({ open: count().filter((t) => t.open) })
+        correct_pattern: |
+          .agg({ open: count((t) => t.open), hours: filter((t) => t.open, sum((t) => t.hours)) })
+        source: src/aggregate.ts (filter, derive)
+        priority: HIGH
+        status: active
+      - mistake: Expecting a join to merge columns flat
+        mechanism: A join adds one column named by the alias that holds the other row.
+        wrong_pattern: |
+          from(lines).join({ product: products }, (l) => l.productId, (p) => p.id).select((r) => r.name)
+        correct_pattern: |
+          from(lines).join({ product: products }, (l) => l.productId, (p) => p.id).select((r) => r.product.name)
+        source: src/query.ts (Query.join); test/join.test.ts
+        priority: HIGH
+        status: active
+      - mistake: Passing a bare aggregate to groupBy().agg or window
+        mechanism: Grouped and window columns need names; a bare aggregate is a compile error and throws.
+        wrong_pattern: |
+          from(orders).groupBy("userId").agg(count())
+        correct_pattern: |
+          from(orders).groupBy("userId").agg({ n: count() })
+        source: src/types.ts (SomeColumns); test/group-by.test.ts; test/window.test.ts
+        priority: HIGH
+        status: active
+      - mistake: Assuming SQL NULL semantics for join keys
+        mechanism: null matches null and undefined matches undefined, so rows without a reference join each other.
+        wrong_pattern: |
+          from(tasks).join({ owner: users }, (t) => t.ownerId, (u) => u.managerId)
+        correct_pattern: |
+          from(tasks).where((t) => t.ownerId !== null).join({ owner: users }, (t) => t.ownerId, (u) => u.managerId)
+        source: src/keys.ts; test/join.test.ts (null and undefined keys match)
+        priority: HIGH
+        status: active
+      - mistake: Testing a missing side for undefined
+        mechanism: Absence is always null (leftJoin, fullJoin, first, avg, min, max, lag, lead).
+        wrong_pattern: |
+          rows.filter((r) => r.product === undefined)
+        correct_pattern: |
+          rows.filter((r) => r.product === null)
+        source: src/query.ts; src/sources.ts; src/aggregate.ts; src/window.ts
+        priority: HIGH
+        status: active
+      - mistake: Calling fullJoin as a method
+        mechanism: fullJoin is a top-level function taking two named sources with different aliases.
+        wrong_pattern: |
+          from(before).fullJoin({ after }, (b) => b.id, (a) => a.id)
+        correct_pattern: |
+          fullJoin({ before }, { after }, (b) => b.id, (a) => a.id)
+        source: src/sources.ts (fullJoin)
+        priority: HIGH
+        status: active
+      - mistake: Joining an equality with a predicate
+        mechanism: One predicate runs a nested loop over every pair; two key selectors run a hash join.
+        wrong_pattern: |
+          from(lines).join({ product: products }, (l, p) => l.productId === p.id)
+        correct_pattern: |
+          from(lines).join({ product: products }, (l) => l.productId, (p) => p.id)
+        source: src/query.ts (Query.join); src/join.ts
+        priority: MEDIUM
+        status: active
+      - mistake: Encoding composite keys as strings
+        mechanism: Keys compare structurally, so an array key needs no separator and keeps its types.
+        wrong_pattern: |
+          (c) => `${c.runId}\0${c.caseId}`
+        correct_pattern: |
+          (c) => [c.runId, c.caseId]
+        source: src/keys.ts; test/examples.test.ts (nested joinMany on composite keys)
+        priority: MEDIUM
+        status: active
+      - mistake: Re-running a query over a one-shot iterator
+        mechanism: Queries are lazy and re-read their source on every run; a generator yields once.
+        wrong_pattern: |
+          const q = from(readRows()); q.toArray(); q.agg(count())
+        correct_pattern: |
+          const q = from([...readRows()]); q.toArray(); q.agg(count())
+        source: src/sources.ts (from); src/query.ts (Query)
+        priority: MEDIUM
+        status: active
+      - mistake: Expecting SQL's RANGE frame for running totals
+        mechanism: Frames are row offsets, so rows tied in orderBy get different running totals.
+        wrong_pattern: |
+          // expects tied days to share one running total
+          .window({ orderBy: (d) => d.day }, { total: sum((d) => d.visits) })
+        correct_pattern: |
+          // group ties first when they must share a total
+          .groupBy("day").agg({ visits: sum((d) => d.visits) }).window({ orderBy: (d) => d.day }, { total: sum((d) => d.visits) })
+        source: src/window.ts (Over.frame); test/window.test.ts
+        priority: MEDIUM
+        status: active
+      - mistake: Expecting toMap or toRecord to collect duplicates
+        mechanism: The last row of a duplicate key wins.
+        wrong_pattern: |
+          from(events).toMap((e) => e.user) // expects every event per user
+        correct_pattern: |
+          from(events).groupBy("user").agg({ events: array() }).toMap((g) => g.user)
+        source: src/query.ts (toMap, toRecord); test/query.test.ts
+        priority: MEDIUM
+        status: active
+
+tensions: []
+cross_references: []
+
+gaps:
+  - skill: typesafeql
+    question: >-
+      Does a fresh consumer agent load the skill for the matching prompts listed in skill_spec.md
+      and skip it for the non-matching ones?
+    context: >-
+      Exercised in batch 2 with headless Claude Code sessions in a scratch consumer; results are in
+      skill_spec.md. Opus 5.5 and Sonnet 5.5 loaded and skipped as expected on every prompt; Haiku
+      5.5 never loads it wrongly but loads it for about half of the matching prompts.
+    status: resolved
+  - skill: typesafeql
+    question: Does a fresh consumer agent complete a representative refactoring with the skill loaded?
+    context: >-
+      The matching prompts of the discovery runs were full tasks; the code Opus 5.5 wrote for the
+      first six passed the consumer's strict type check. See skill_spec.md.
+    status: resolved
+  - skill: typesafeql
+    question: Which GitHub repository will host the library?
+    context: >-
+      Intent's consumer discovery skips a package without a repository field (or an intent field
+      with repo and docs). Resolved with the first release: package.json names
+      github.com/lebedev-nikita/typesafeql.
+    status: resolved

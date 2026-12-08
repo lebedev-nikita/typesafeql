@@ -1,0 +1,7 @@
+{
+  "$schema": "./node_modules/fallow/schema.json",
+  // Type-level tests: `vp check` type-checks them, nothing imports or runs them.
+  "supportEntry": ["test/**/*.types.ts"],
+  // Run from the justfile, which fallow does not read.
+  "ignoreDependencies": ["@arethetypeswrong/cli", "@tanstack/intent"],
+}

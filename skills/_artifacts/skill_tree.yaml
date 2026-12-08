@@ -1,0 +1,52 @@
+library:
+  name: typesafeql
+  version: 0.1.0
+generated_from:
+  domain_map: skills/_artifacts/domain_map.yaml
+  skill_spec: skills/_artifacts/skill_spec.md
+review:
+  # The library's behaviour lives in src/, which the skill maps as its source together with
+  # test/examples.*. Root files, dot directories (installed agent skills, CI), other tests and
+  # assets are tooling, prose or evidence; a new top-level directory still comes up for review.
+  ignore:
+    - "*"
+    - ".*/**"
+    - assets/**
+    - test/**
+skills:
+  - name: typesafeql
+    slug: typesafeql
+    domain: relational-transforms
+    path: skills/typesafeql/SKILL.md
+    description: "Use BEFORE writing or changing TypeScript that works on two or
+      more in-memory collections at once or summarises one per group: this
+      project installs typesafeql for that code, so load this skill first
+      instead of hand-writing Maps and loops. Triggers: looking up or attaching
+      related rows of another collection (a Map or index built for lookups,
+      .find or .filter inside .map or a loop, nested loops over two arrays,
+      composite string keys); per-group aggregates (counts, totals, averages per
+      key, nested breakdowns); comparing two lists into added, removed and
+      changed; ranking or top-N per group, running totals, values of the
+      previous or next row; a typesafeql/prefer-* lint diagnostic; code that
+      imports typesafeql. Plain JavaScript covers the rest: skip for a single
+      map, filter, sort, find or reduce over one collection, grouping without
+      aggregates, one Map lookup, async streams, data a database can query, hot
+      loops over large data, and logic that does not reshape data."
+    sources:
+      - src/*.ts
+      - src/oxlint/*.ts
+      - test/examples.test.ts
+      - test/examples.types.ts
+    requires: []
+    references:
+      - references/aggregates.md
+      - references/diffs.md
+      - references/joins.md
+      - references/lint.md
+      - references/windows.md
+    purpose: "Decide whether TypesafeQL fits an in-memory data transformation, then
+      write correct, idiomatic TypesafeQL on the first try: joins, grouped and
+      nested aggregates, full-join diffs and window functions, with the rules
+      and compile errors that differ from SQL and lodash habits."
+distribution:
+  mode: none

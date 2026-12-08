@@ -1,0 +1,431 @@
+import { Aggregate, byKey, compile, type Spec } from "./aggregate.ts";
+import {
+  checkCondition,
+  crossJoined,
+  joined,
+  semiJoined,
+  type Condition,
+  type JoinMode,
+} from "./join.ts";
+import { KeyMap } from "./keys.ts";
+import { comparator, type OrderKey } from "./order.ts";
+import { checkFrame, WindowFunction, windowed, type Over, type WindowColumns } from "./window.ts";
+import { single } from "./alias.ts";
+import type {
+  BothRows,
+  ElementOf,
+  Joined,
+  Many,
+  Merge,
+  NewAlias,
+  Nullable,
+  OneAlias,
+  OtherKey,
+  RecordOf,
+  Simplify,
+  SomeColumns,
+  Sources,
+} from "./types.ts";
+
+/**
+ * A lazy query over rows of type `Row`; start one with `from` or `fullJoin`. Building a query runs
+ * nothing. Every iteration runs the whole pipeline again, so a query is re-runnable as long as its
+ * sources are re-iterable (arrays, Maps, other queries; not a one-shot generator).
+ *
+ * `where`, `select`, `crossJoin`, `limit`, `offset`, `distinct` and the left side of joins stream:
+ * they pull rows one at a time. The right side of a join is read once per run; `orderBy`, `window`
+ * and `groupBy` read all their rows first.
+ */
+export class Query<Row> implements Iterable<Row> {
+  readonly #run: () => Iterable<Row>;
+
+  /** @internal Use `from`. */
+  constructor(run: () => Iterable<Row>) {
+    this.#run = run;
+  }
+
+  /** Run the query; each iteration runs it again. */
+  [Symbol.iterator](): Iterator<Row> {
+    return this.#run()[Symbol.iterator]();
+  }
+
+  /** Keep the rows the predicate accepts (SQL `WHERE`). A type guard narrows the row type. Streams. */
+  where<Narrow extends Row>(predicate: (row: Row) => row is Narrow): Query<Narrow>;
+  where(predicate: (row: Row) => unknown): Query<Row>;
+  where(predicate: (row: Row) => unknown): Query<Row> {
+    return new Query(() => filtered(this, predicate));
+  }
+
+  /** Map every row to a new value (SQL `SELECT`). Streams. */
+  select<Out>(project: (row: Row) => Out): Query<Out> {
+    return new Query(() => mapped(this, project));
+  }
+
+  /**
+   * Pair every row with each matching row of a named source `{ alias: iterable }` (SQL `INNER
+   * JOIN`). The other row goes into one new column named by the alias, which must not already be a
+   * column; columns are never merged flat. Rows without a match are dropped; a row with several
+   * matches comes once per match, in source order.
+   *
+   * Two key selectors run as a hash join: the source is indexed once per run, then each row costs
+   * one lookup. The key types of the two sides must be comparable: one assignable to the other,
+   * tuples part by part. One predicate of both rows runs as a nested loop instead, calling it for
+   * every pair of rows; it must declare both parameters, so that one key selector whose partner is
+   * missing is an error rather than a predicate that accepts every pair.
+   *
+   * Keys compare structurally: primitives by SameValueZero and never across types (`1`, `"1"` and
+   * `1n` differ, as do `null`, `undefined` and `"null"`); arrays and plain objects by their
+   * elements and properties, recursively, plain objects in any property order; dates by time; any
+   * other object by identity. A `null` key matches a `null` key and `undefined` matches
+   * `undefined`, as any value matches itself: JavaScript semantics, not SQL `NULL`.
+   *
+   * Streams the rows of the query and reads the source once per run, at the first row. Rows must
+   * be objects; give other values a name first with `from({ alias: source })`.
+   */
+  join<S extends Sources, const K, const R>(
+    this: Query<object>,
+    sources: S & NewAlias<S, Row>,
+    leftKey: (row: Row) => K,
+    rightKey: OtherKey<ElementOf<S[keyof S]>, K, R> & OneAlias<S>,
+  ): Query<Simplify<Row & Joined<S>>>;
+  join<S extends Sources, F extends (row: Row, other: ElementOf<S[keyof S]>) => unknown>(
+    this: Query<object>,
+    sources: S & NewAlias<S, Row>,
+    on: F & OneAlias<S> & BothRows<F>,
+  ): Query<Simplify<Row & Joined<S>>>;
+  join(sources: Sources, ...condition: Condition<Row, unknown>): Query<unknown> {
+    return this.#joined(sources, condition, "inner");
+  }
+
+  /**
+   * Like {@link Query.join}, but a row without a match stays, with `null` under the alias (SQL
+   * `LEFT JOIN`).
+   */
+  leftJoin<S extends Sources, const K, const R>(
+    this: Query<object>,
+    sources: S & NewAlias<S, Row>,
+    leftKey: (row: Row) => K,
+    rightKey: OtherKey<ElementOf<S[keyof S]>, K, R> & OneAlias<S>,
+  ): Query<Simplify<Row & Nullable<Joined<S>>>>;
+  leftJoin<S extends Sources, F extends (row: Row, other: ElementOf<S[keyof S]>) => unknown>(
+    this: Query<object>,
+    sources: S & NewAlias<S, Row>,
+    on: F & OneAlias<S> & BothRows<F>,
+  ): Query<Simplify<Row & Nullable<Joined<S>>>>;
+  leftJoin(sources: Sources, ...condition: Condition<Row, unknown>): Query<unknown> {
+    return this.#joined(sources, condition, "left");
+  }
+
+  /**
+   * Like {@link Query.join}, but every row stays exactly once and gets the array of its matches
+   * under the alias, in source order, empty when there are none. Each row gets an array of its own.
+   */
+  joinMany<S extends Sources, const K, const R>(
+    this: Query<object>,
+    sources: S & NewAlias<S, Row>,
+    leftKey: (row: Row) => K,
+    rightKey: OtherKey<ElementOf<S[keyof S]>, K, R> & OneAlias<S>,
+  ): Query<Simplify<Row & Many<Joined<S>>>>;
+  joinMany<S extends Sources, F extends (row: Row, other: ElementOf<S[keyof S]>) => unknown>(
+    this: Query<object>,
+    sources: S & NewAlias<S, Row>,
+    on: F & OneAlias<S> & BothRows<F>,
+  ): Query<Simplify<Row & Many<Joined<S>>>>;
+  joinMany(sources: Sources, ...condition: Condition<Row, unknown>): Query<unknown> {
+    return this.#joined(sources, condition, "many");
+  }
+
+  /**
+   * Keep the rows that have a match in the source (SQL `WHERE EXISTS`), unchanged and once each.
+   * The source needs no alias, and rows need not be objects. Matching works as in
+   * {@link Query.join}; a predicate stops at the first match.
+   */
+  semiJoin<U, const K, const R>(
+    source: Iterable<U>,
+    leftKey: (row: Row) => K,
+    rightKey: OtherKey<U, K, R>,
+  ): Query<Row>;
+  semiJoin<U, F extends (row: Row, other: U) => unknown>(
+    source: Iterable<U>,
+    on: F & BothRows<F>,
+  ): Query<Row>;
+  semiJoin(source: Iterable<unknown>, ...condition: Condition<Row, unknown>): Query<Row> {
+    checkCondition(condition);
+    return new Query(() => semiJoined(this, source, condition, true));
+  }
+
+  /**
+   * Keep the rows that have no match in the source (SQL `WHERE NOT EXISTS`), unchanged. The source
+   * needs no alias, and rows need not be objects. Matching works as in {@link Query.join}; a
+   * predicate stops at the first match.
+   */
+  antiJoin<U, const K, const R>(
+    source: Iterable<U>,
+    leftKey: (row: Row) => K,
+    rightKey: OtherKey<U, K, R>,
+  ): Query<Row>;
+  antiJoin<U, F extends (row: Row, other: U) => unknown>(
+    source: Iterable<U>,
+    on: F & BothRows<F>,
+  ): Query<Row>;
+  antiJoin(source: Iterable<unknown>, ...condition: Condition<Row, unknown>): Query<Row> {
+    checkCondition(condition);
+    return new Query(() => semiJoined(this, source, condition, false));
+  }
+
+  /**
+   * Pair every row with every element of a named source (SQL `CROSS JOIN`), under the alias as in
+   * {@link Query.join}. The source may be a function of the row, as in `CROSS JOIN LATERAL`: each
+   * row is paired with the elements of the iterable it gives that row, and a row given an empty one
+   * is dropped. Streams; a plain source is read once per run.
+   */
+  crossJoin<
+    S extends Readonly<Record<string, Iterable<unknown> | ((row: Row) => Iterable<unknown>)>>,
+  >(
+    this: Query<object>,
+    sources: S & OneAlias<S> & NewAlias<S, Row>,
+  ): Query<Simplify<Row & Joined<S>>>;
+  crossJoin(
+    sources: Readonly<Record<string, Iterable<unknown> | ((row: Row) => Iterable<unknown>)>>,
+  ): Query<unknown> {
+    const [alias, source] = single(sources);
+    return new Query(() => crossJoined(this, alias, source));
+  }
+
+  #joined(sources: Sources, condition: Condition<Row, unknown>, mode: JoinMode): Query<unknown> {
+    const [alias, right] = single(sources);
+    checkCondition(condition);
+    return new Query(() => joined(this, alias, right, condition, mode));
+  }
+
+  /**
+   * Group the rows (SQL `GROUP BY`) by one or more of their columns, or by an object a function
+   * gives each row, whose properties become the group's columns. Keys compare structurally, as in
+   * {@link Query.join}. Fold the groups with {@link Grouped.agg}.
+   */
+  groupBy<K extends keyof Row>(column: K, ...columns: K[]): Grouped<Row, Pick<Row, K>>;
+  groupBy<K extends object>(key: (row: Row) => K): Grouped<Row, K>;
+  groupBy(
+    head: PropertyKey | ((row: Row) => object),
+    ...columns: PropertyKey[]
+  ): Grouped<Row, object> {
+    if (typeof head === "function") return new Grouped(this, head, (key) => key as object);
+    // Rows are grouped by the column values themselves, which compare faster than an object of
+    // them; the group's columns are built once per group.
+    const names = [head, ...columns] as (keyof Row)[];
+    const [only] = names;
+    if (names.length === 1 && only !== undefined)
+      return new Grouped(
+        this,
+        (row) => row[only],
+        (value) => ({ [only]: value }),
+      );
+    return new Grouped(
+      this,
+      (row) => names.map((name) => row[name]),
+      (values) => Object.fromEntries(names.map((name, i) => [name, (values as unknown[])[i]])),
+    );
+  }
+
+  /**
+   * Fold all rows into one value (SQL aggregates without `GROUP BY`). The spec is an aggregate or
+   * an object of them, nested to any depth; the result has the spec's shape. Runs the query once;
+   * over no rows every aggregate gives its empty value (`count` 0, `avg` null, …).
+   */
+  agg<Out>(spec: Spec<Row, Out>): Out {
+    const { init, step, done } = compile(spec);
+    let state = init();
+    for (const row of this) state = step(state, row);
+    return done(state);
+  }
+
+  /**
+   * Add columns computed over the window of each row (SQL window functions, `OVER (…)`): the rows
+   * of its partition, in `over.orderBy` order. A column is a window function (`rowNumber`, `rank`,
+   * `lag`, …), computed from the row's place in its partition, or an aggregate or spec, folded over
+   * the row's frame (see {@link Over.frame}). The columns are merged flat into the row, replacing
+   * columns of the same names; later windows see them. Rows are neither dropped nor reordered.
+   *
+   * Reads all rows first on every run. A whole-partition aggregate is folded once per partition
+   * and its value shared by the partition's rows. Rows must be objects.
+   */
+  window<Out extends object>(
+    this: Query<object>,
+    over: Over<Row>,
+    columns: WindowColumns<Row, Out> & SomeColumns<Out>,
+  ): Query<Merge<Row, Out>> {
+    assertColumns(columns);
+    if (over.frame !== undefined) checkFrame(over.frame);
+    return new Query(
+      () => windowed(this as Query<Row>, over, columns) as Iterable<Merge<Row, Out>>,
+    );
+  }
+
+  /**
+   * Sort the rows by the keys in turn (SQL `ORDER BY`); a bare selector sorts ascending, wrap it in
+   * `desc` to sort descending. The sort is stable. Strings compare by UTF-16 code unit (as `<`
+   * does, not by locale), numbers and bigints numerically, dates by time, `false` before `true`.
+   * `null` and `undefined` sort last in both directions. Materialises the rows on every run.
+   */
+  orderBy(key: OrderKey<Row>, ...keys: OrderKey<Row>[]): Query<Row> {
+    const compare = comparator([key, ...keys]);
+    return new Query(() => [...this].sort(compare));
+  }
+
+  /**
+   * Drop rows equal to an earlier row (SQL `DISTINCT`), keeping the first of each in input order.
+   * Rows compare structurally, like join keys. Streams, but remembers every distinct row of a run.
+   */
+  distinct(): Query<Row> {
+    return new Query(() => unique(this));
+  }
+
+  /**
+   * Keep at most the first `count` rows (SQL `LIMIT`). Streams and stops pulling from upstream as
+   * soon as it has them, so it bounds the work of everything before it that streams.
+   */
+  limit(count: number): Query<Row> {
+    assertCount("limit", count);
+    return new Query(() => taken(this, count));
+  }
+
+  /** Skip the first `count` rows (SQL `OFFSET`). Streams. */
+  offset(count: number): Query<Row> {
+    assertCount("offset", count);
+    return new Query(() => skipped(this, count));
+  }
+
+  /**
+   * Apply a user-defined operator without leaving the chain: `pipe(op)` is `op(query)`. An
+   * operator written as a generic function of `Query<T>` gets the row type for its own lambdas.
+   */
+  pipe<Out>(operator: (query: Query<Row>) => Out): Out {
+    return operator(this);
+  }
+
+  /** The first row, or `null` when the query has no rows. Pulls only that one row. */
+  first(): Row | null {
+    for (const row of this) return row;
+    return null;
+  }
+
+  /** Run the query and collect its rows into a new array. */
+  toArray(): Row[] {
+    return [...this];
+  }
+
+  /**
+   * Run the query into a `Map` from a key to the row, or to a value of the row. On a duplicate key
+   * the last row wins. Keys are compared as `Map` compares them, by SameValueZero.
+   */
+  toMap<K>(key: (row: Row) => K): Map<K, Row>;
+  toMap<K, V>(key: (row: Row) => K, value: (row: Row) => V): Map<K, V>;
+  toMap(
+    key: (row: Row) => unknown,
+    value: (row: Row) => unknown = identity,
+  ): Map<unknown, unknown> {
+    const map = new Map<unknown, unknown>();
+    for (const row of this) map.set(key(row), value(row));
+    return map;
+  }
+
+  /**
+   * Run the query into a plain object from a key to the row, or to a value of the row. On a
+   * duplicate key the last row wins. Keys of a finite union come out optional, since a key no row
+   * produced is absent.
+   */
+  toRecord<K extends PropertyKey>(key: (row: Row) => K): RecordOf<K, Row>;
+  toRecord<K extends PropertyKey, V>(key: (row: Row) => K, value: (row: Row) => V): RecordOf<K, V>;
+  toRecord(
+    key: (row: Row) => PropertyKey,
+    value: (row: Row) => unknown = identity,
+  ): Record<PropertyKey, unknown> {
+    return Object.fromEntries(mapped(this, (row) => [key(row), value(row)] as const));
+  }
+}
+
+function* filtered<Row>(rows: Iterable<Row>, predicate: (row: Row) => unknown): Generator<Row> {
+  for (const row of rows) if (predicate(row)) yield row;
+}
+
+function* mapped<Row, Out>(rows: Iterable<Row>, project: (row: Row) => Out): Generator<Out> {
+  for (const row of rows) yield project(row);
+}
+
+function assertCount(operator: string, count: number): void {
+  if (!(count >= 0 && (Number.isInteger(count) || count === Infinity)))
+    throw new RangeError(`${operator} needs a non-negative integer or Infinity, got ${count}`);
+}
+
+function* taken<Row>(rows: Iterable<Row>, count: number): Generator<Row> {
+  if (count === 0) return;
+  let left = count;
+  for (const row of rows) {
+    yield row;
+    if (--left === 0) return;
+  }
+}
+
+function* skipped<Row>(rows: Iterable<Row>, count: number): Generator<Row> {
+  let left = count;
+  for (const row of rows) {
+    if (left > 0) left--;
+    else yield row;
+  }
+}
+
+const identity = <T>(value: T): T => value;
+
+/** Throws unless the columns of `window` or `groupBy().agg` are an object with some columns. */
+function assertColumns(columns: object): void {
+  if (
+    columns instanceof Aggregate ||
+    columns instanceof WindowFunction ||
+    Object.keys(columns).length === 0
+  )
+    throw new TypeError(
+      "Pass an object with one column per aggregate or window function, such as { n: count() }",
+    );
+}
+
+function* unique<Row>(rows: Iterable<Row>): Generator<Row> {
+  const seen = new KeyMap<true>();
+  for (const row of rows) {
+    if (seen.has(row)) continue;
+    seen.set(row, true);
+    yield row;
+  }
+}
+
+/** Rows grouped by a key; fold them with {@link Grouped.agg}. */
+export class Grouped<Row, Key> {
+  /** Runs the rows into groups; takes the spec, not the row, to keep `Grouped` covariant. */
+  readonly #groups: <Out>(spec: Spec<Row, Out>) => Iterable<readonly [object, Out]>;
+
+  /**
+   * @internal Use `Query.groupBy`. Rows with equal keys form a group; `columns` gives the columns
+   * of a group from its key.
+   */
+  constructor(rows: Query<Row>, key: (row: Row) => unknown, columns: (key: unknown) => object) {
+    this.#groups = (spec) =>
+      mapped(rows.agg(byKey(key, spec)), ([k, out]) => [columns(k), out] as const);
+  }
+
+  /**
+   * One row per group: the key's columns and one column per aggregate of the spec, an aggregate
+   * winning over a key column of the same name. Groups come in order of first appearance; keys
+   * compare structurally, as join keys do. No rows over no rows. Materialises the groups on every
+   * run.
+   */
+  agg<Out extends object>(
+    spec: { readonly [P in keyof Out]: Spec<Row, Out[P]> } & SomeColumns<Out>,
+  ): Query<Merge<Key, Out>> {
+    assertColumns(spec);
+    return new Query(() =>
+      mapped(
+        this.#groups(spec as Spec<Row, Out>),
+        ([key, out]) => ({ ...key, ...out }) as Merge<Key, Out>,
+      ),
+    );
+  }
+}

@@ -1,0 +1,300 @@
+import { rule, tester } from "./tester.ts";
+
+const scan = (inner: string, outer: string, method: string, operator: string) => ({
+  messageId: "scan",
+  data: { inner, outer, method, operator },
+});
+
+const index = (name: string, outer: string, operator: string) => ({
+  messageId: "index",
+  data: { index: name, outer, operator },
+});
+
+tester.run("prefer-join", rule("prefer-join"), {
+  valid: [
+    {
+      name: "a lookup in a Map the function was given rather than built",
+      code: `
+        function price(lines: Line[], prices: ReadonlyMap<number, number>) {
+          return lines.map((line) => prices.get(line.productId));
+        }
+      `,
+    },
+    {
+      name: "a lookup that does not depend on the row, or runs outside any pass",
+      code: `
+        const byId = new Map(products.map((product) => [product.id, product]));
+        const fallback = byId.get(defaultId);
+        const same = lines.map(() => byId.get(defaultId));
+      `,
+    },
+    {
+      name: "a Map read and written in the same pass is an accumulator, not an index",
+      code: `
+        const counts = new Map<string, number>();
+        for (const ticket of tickets) counts.set(ticket.team, (counts.get(ticket.team) ?? 0) + 1);
+      `,
+    },
+    {
+      name: "a search or a lookup that only keeps or drops rows, unless asked for",
+      code: `
+        const buyers = users.filter((user) => orders.find((order) => order.userId === user.id));
+        const idle = users.filter((user) => !sessions.some((session) => session.userId === user.id));
+        const byId = new Map(products.map((product) => [product.id, product]));
+        const known = lines.filter((line) => byId.get(line.productId));
+      `,
+    },
+    {
+      name: "a predicate that only excludes the row's value matches nothing",
+      code: `
+        const others = options.map((value) => selected.filter((item) => item !== value));
+      `,
+    },
+    {
+      name: "a collection the pass itself grows: an algorithm, not a join",
+      code: `
+        for (const fragment of sorted) {
+          let lane = 0;
+          for (const other of placed) {
+            if (fragment.start < other.end && fragment.end > other.start) lane = other.lane + 1;
+          }
+          placed.push({ ...fragment, lane });
+        }
+        for (const item of items) {
+          if (!seen.find((other) => other.id === item.id)) seen.push(item);
+        }
+      `,
+    },
+    {
+      name: "nested loops whose comparison sorts every pair instead of selecting pairs",
+      code: `
+        for (const value of values) {
+          for (const group of groups) {
+            shares[kindOf(group) === value ? "own" : "other"].push(group.length);
+          }
+        }
+      `,
+    },
+    {
+      name: "an entry fetched to be filled, not read",
+      code: `
+        const byQuestion = new Map(questions.map((question) => [question.id, []]));
+        for (const content of contents) byQuestion.get(content.questionId)!.push(content);
+      `,
+    },
+    {
+      name: "a membership test",
+      code: `
+        const ids = new Set(orders.map((order) => order.userId));
+        const known = new Map(users.map((user) => [user.id, user]));
+        const buyers = users.filter((user) => ids.has(user.id) && known.has(user.id));
+      `,
+    },
+    {
+      name: "nested loops over a row's own collection, or without matching the rows",
+      code: `
+        for (const order of orders) {
+          for (const line of order.lines) if (line.qty > order.minimum) big.push(line);
+        }
+        for (const size of sizes) {
+          for (const color of colors) variants.push({ size, color });
+        }
+      `,
+    },
+    {
+      name: "a search that does not depend on the row being mapped",
+      code: `
+        const first = products.find((product) => product.price > 10);
+        const flagged = lines.map((line) => products.filter((product) => product.active));
+      `,
+    },
+    {
+      name: "a search of a collection the row itself holds",
+      code: `
+        const main = orders.map((order) => order.lines.find((line) => line.sku === order.mainSku));
+        const big = orders.map((order) => {
+          const lines = order.lines;
+          return lines.filter((line) => line.qty > order.minimum);
+        });
+      `,
+    },
+    {
+      name: "a lookup helper, which is not itself a pass over a collection",
+      code: `
+        function productOf(line) {
+          return products.find((product) => product.id === line.productId);
+        }
+      `,
+    },
+    {
+      name: "an existence check outside a filter",
+      code: `
+        const marked = users.map((user) => ({
+          ...user,
+          active: sessions.some((session) => session.userId === user.id),
+        }));
+      `,
+    },
+  ],
+  invalid: [
+    {
+      name: "find over another collection inside map, matching on the row",
+      code: `
+        const named = lines.map((line) => ({
+          ...line,
+          product: products.find((product) => product.id === line.productId),
+        }));
+      `,
+      errors: [scan("products", "lines", "find", "leftJoin")],
+    },
+    {
+      name: "filter over another collection inside map attaches children",
+      code: `
+        const nested = customers.map((customer) => ({
+          ...customer,
+          orders: orders.filter((order) => order.customerId === customer.id),
+        }));
+      `,
+      errors: [scan("orders", "customers", "filter", "joinMany")],
+    },
+    {
+      name: "inside a for…of loop, flatMap and reduce",
+      code: `
+        for (const line of lines) {
+          out.push(products.find((product) => product.id === line.productId));
+        }
+        const flat = lines.flatMap((line) => products.filter((p) => p.id === line.productId));
+        const total = lines.reduce(
+          (sum, line) => sum + (products.find((p) => p.id === line.productId)?.price ?? 0),
+          0,
+        );
+      `,
+      errors: [
+        scan("products", "lines", "find", "leftJoin"),
+        scan("products", "lines", "filter", "joinMany"),
+        scan("products", "lines", "find", "leftJoin"),
+      ],
+    },
+    {
+      name: "a destructured row and collections reached through an object",
+      code: `
+        const located = data.fragments.map(({ start, end, id }) => ({
+          id,
+          question: data.questions.find((q) => start >= q.start && end <= q.end)?.id,
+        }));
+      `,
+      errors: [scan("data.questions", "data.fragments", "find", "leftJoin")],
+    },
+    {
+      name: "with the semiJoins option, a search or a lookup that keeps or drops rows",
+      options: [{ semiJoins: true }],
+      code: `
+        const buyers = users.filter((user) => orders.find((order) => order.userId === user.id));
+        const idle = users.filter((user) => !sessions.some((session) => session.userId === user.id));
+        const byId = new Map(products.map((product) => [product.id, product]));
+        const known = lines.filter((line) => byId.get(line.productId));
+      `,
+      errors: [
+        scan("orders", "users", "find", "semiJoin"),
+        scan("sessions", "users", "some", "antiJoin"),
+        index("byId", "lines", "semiJoin"),
+      ],
+    },
+    {
+      name: "a Map built from one collection and read for every row of another",
+      code: `
+        const byId = new Map(products.map((product) => [product.id, product]));
+        const named = lines.map((line) => ({ ...line, product: byId.get(line.productId) }));
+      `,
+      errors: [index("byId", "lines", "leftJoin")],
+    },
+    {
+      name: "a Map filled in one loop and read in another",
+      code: `
+        const byId = new Map<number, Product>();
+        for (const product of products) byId.set(product.id, product);
+        for (const line of lines) {
+          const product = byId.get(line.productId);
+          if (product) out.push({ ...line, name: product.name });
+        }
+      `,
+      errors: [index("byId", "lines", "leftJoin")],
+    },
+    {
+      name: "an object index, built by fromEntries or filled by assignment",
+      code: `
+        const byId = Object.fromEntries(products.map((product) => [product.id, product]));
+        const named = lines.map((line) => byId[line.productId]?.name);
+        const bySku: Record<string, Product> = {};
+        for (const product of products) bySku[product.sku] = product;
+        const skus = lines.map((line) => bySku[line.sku]);
+      `,
+      errors: [index("byId", "lines", "leftJoin"), index("bySku", "lines", "leftJoin")],
+    },
+    {
+      name: "a grouped index read for every row attaches children",
+      code: `
+        const byCustomer = Map.groupBy(orders, (order) => order.customerId);
+        const nested = customers.map((customer) => ({
+          ...customer,
+          orders: byCustomer.get(customer.id) ?? [],
+        }));
+      `,
+      errors: [index("byCustomer", "customers", "joinMany")],
+    },
+    {
+      name: "an index filled entry by entry in one pass and read in another",
+      code: `
+        const byQuestion = new Map(questions.map((question) => [question.id, []]));
+        for (const content of contents) byQuestion.get(content.questionId)!.push(content);
+        const projected = questions.map((question) => project(question, byQuestion.get(question.id)!));
+      `,
+      errors: [index("byQuestion", "questions", "leftJoin")],
+    },
+    {
+      name: "one index read twice in a pass is reported once",
+      code: `
+        const byId = new Map(products.map((product) => [product.id, product]));
+        const named = lines.map((line) => [byId.get(line.productId)?.name, byId.get(line.productId)?.price]);
+      `,
+      errors: [index("byId", "lines", "leftJoin")],
+    },
+    {
+      name: "a lookup by a key glued into a string, whatever built the index",
+      code: `
+        const clubs = byCase(clubRows);
+        const cases = rows.map((row) => {
+          const key = \`\${row.runId}\\u0000\${row.caseId}\`;
+          return { ...row, clubs: clubs.get(key) ?? [] };
+        });
+        const prices = rows.map((row) => priceOf[\`\${row.sku}:\${row.region}\`]);
+      `,
+      errors: [
+        { messageId: "compositeKey", data: { index: "clubs", outer: "rows" } },
+        { messageId: "compositeKey", data: { index: "priceOf", outer: "rows" } },
+      ],
+    },
+    {
+      name: "nested loops that compare the rows of two collections",
+      code: `
+        for (const fragment of fragments) {
+          for (const question of questions) {
+            if (fragment.start >= question.start && fragment.end <= question.end) {
+              out.push({ fragment: fragment.id, question: question.id });
+            }
+          }
+        }
+      `,
+      errors: [{ messageId: "loop", data: { inner: "questions", outer: "fragments" } }],
+    },
+    {
+      name: "nested loops without braces, inside a callback",
+      code: `
+        lines.forEach((line) => {
+          for (const product of products) if (product.id === line.productId) out.push(product);
+        });
+      `,
+      errors: [{ messageId: "loop", data: { inner: "products", outer: "lines" } }],
+    },
+  ],
+});

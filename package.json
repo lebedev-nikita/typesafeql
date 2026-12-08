@@ -1,0 +1,73 @@
+{
+  "name": "typesafeql",
+  "version": "0.1.0",
+  "description": "SQL-inspired, type-safe transformations of in-memory arrays, iterables and objects",
+  "keywords": [
+    "group-by",
+    "iterable",
+    "join",
+    "lint",
+    "oxlint",
+    "query",
+    "sql",
+    "tanstack-intent",
+    "typescript",
+    "window-functions"
+  ],
+  "homepage": "https://github.com/lebedev-nikita/typesafeql#readme",
+  "bugs": "https://github.com/lebedev-nikita/typesafeql/issues",
+  "license": "MIT",
+  "author": "Lebedev Nikita",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/lebedev-nikita/typesafeql.git"
+  },
+  "files": [
+    "dist",
+    "skills/typesafeql"
+  ],
+  "type": "module",
+  "sideEffects": false,
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./oxlint": {
+      "types": "./dist/oxlint.d.ts",
+      "default": "./dist/oxlint.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
+  },
+  "scripts": {
+    "prepare": "skills-npm --agents claude-code,fx,pi --yes"
+  },
+  "devDependencies": {
+    "@arethetypeswrong/cli": "0.18.5",
+    "@oxlint/plugins": "1.96.0",
+    "@tanstack/intent": "0.5.7",
+    "@types/node": "26.6.11",
+    "fallow": "3.54.0",
+    "fast-check": "4.11.0",
+    "oxlint": "1.96.0",
+    "publint": "0.3.25",
+    "skills-npm": "4.2.0",
+    "typescript": "7.0.2",
+    "vite-plus": "1.9.0"
+  },
+  "devEngines": {
+    "packageManager": {
+      "name": "bun",
+      "version": "1.4.5",
+      "onFail": "download"
+    }
+  },
+  "engines": {
+    "node": ">=16.11"
+  }
+}

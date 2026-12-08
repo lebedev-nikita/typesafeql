@@ -1,0 +1,306 @@
+import type { column } from "./brand.ts";
+import { KeyMap } from "./keys.ts";
+import { compare, type Orderable } from "./order.ts";
+
+/**
+ * How to fold rows into a value, the contract of every aggregate:
+ *
+ * - `init` gives the state before any row; it is called once per group, partition or frame;
+ * - `step` folds one row into the state and returns the new state; it may mutate the state it is
+ *   given and return it;
+ * - `done` gives the value of a state. It may be called many times, also between steps (a window
+ *   reads a growing frame after every row), so it must return a value that later steps do not
+ *   change: copy a mutable accumulator rather than returning it.
+ */
+export type AggregateDefinition<In, State, Out> = {
+  readonly init: () => State;
+  readonly step: (state: State, row: In) => State;
+  readonly done: (state: State) => Out;
+};
+
+/** A definition whose state type is hidden. */
+type Fold<In, Out> = AggregateDefinition<In, unknown, Out>;
+
+let foldOf: <In, Out>(aggregate: Aggregate<In, Out>) => Fold<In, Out>;
+
+/**
+ * Folds rows of type `In` into a value of type `Out`, as an SQL aggregate function. Build one with
+ * the functions of this module, or with {@link aggregate} for a custom one.
+ */
+export class Aggregate<In, Out> {
+  declare readonly [column]: "aggregate";
+  readonly #fold: Fold<In, Out>;
+
+  static {
+    foldOf = (aggregate) => aggregate.#fold;
+  }
+
+  /** @internal Use {@link aggregate}. */
+  constructor(fold: Fold<In, Out>) {
+    this.#fold = fold;
+  }
+}
+
+/**
+ * What to aggregate: an aggregate, or a plain object of specs nested to any depth, whose result is
+ * an object of the same shape with each aggregate's result in its place.
+ */
+export type Spec<Row, Out> = Aggregate<Row, Out> | { readonly [P in keyof Out]: Spec<Row, Out[P]> };
+
+/** The fold of a spec: an aggregate's own, or one that folds every part of an object. */
+export function compile<Row, Out>(spec: Spec<Row, Out>): Fold<Row, Out> {
+  if (spec instanceof Aggregate) return foldOf(spec);
+  const parts = Object.entries(spec).map(
+    ([name, part]) => [name, compile(part as Spec<Row, unknown>)] as const,
+  );
+  return {
+    init: () => parts.map(([, part]) => part.init()),
+    step: (states, row) => {
+      const all = states as unknown[];
+      for (let i = 0; i < parts.length; i++) all[i] = parts[i]![1].step(all[i], row);
+      return all;
+    },
+    done: (states) =>
+      Object.fromEntries(
+        parts.map(([name, part], i) => [name, part.done((states as unknown[])[i])]),
+      ) as Out,
+  };
+}
+
+/**
+ * Define a custom aggregate from its {@link AggregateDefinition}: `init`, `step` and `done`.
+ * Follow its contract, in particular that `done` returns a value later steps do not change. The
+ * state type stays hidden in the result.
+ *
+ * @example
+ * // The product of the values; generic in the row, like the built-in aggregates.
+ * const product = <Row>(value: (row: Row) => number) =>
+ *   aggregate({ init: () => 1, step: (p: number, row: Row) => p * value(row), done: (p) => p });
+ */
+export function aggregate<In, State, Out>(
+  definition: AggregateDefinition<In, State, Out>,
+): Aggregate<In, Out> {
+  return new Aggregate(definition as unknown as Fold<In, Out>);
+}
+
+/**
+ * The number of rows (SQL `COUNT(*)`), or with a predicate the number of rows it accepts (SQL
+ * `COUNT(*) FILTER (WHERE …)`). 0 over no rows.
+ */
+export function count<Row = unknown>(predicate?: (row: Row) => unknown): Aggregate<Row, number> {
+  return aggregate({
+    init: () => 0,
+    step: (n: number, row: Row) => (predicate === undefined || predicate(row) ? n + 1 : n),
+    done: (n) => n,
+  });
+}
+
+/** A number that may be absent; aggregates over numbers skip the absent ones. */
+type MaybeNumber = number | null | undefined;
+
+/** The sum of the values, skipping `null` and `undefined` (SQL `SUM`). 0 over no rows. */
+export function sum<Row>(value: (row: Row) => MaybeNumber): Aggregate<Row, number> {
+  return aggregate({
+    init: () => 0,
+    step: (total: number, row: Row) => total + (value(row) ?? 0),
+    done: (total) => total,
+  });
+}
+
+/** The mean of the values, skipping `null` and `undefined` (SQL `AVG`). `null` over no values. */
+export function avg<Row>(value: (row: Row) => MaybeNumber): Aggregate<Row, number | null> {
+  return aggregate({
+    init: () => ({ total: 0, n: 0 }),
+    step: (state: { total: number; n: number }, row: Row) => {
+      const v = value(row);
+      if (v != null) {
+        state.total += v;
+        state.n++;
+      }
+      return state;
+    },
+    done: ({ total, n }) => (n === 0 ? null : total / n),
+  });
+}
+
+/** The value that wins `better` against all others, skipping `null` and `undefined`. */
+function extreme<Row, V extends Orderable>(
+  value: (row: Row) => V,
+  better: (order: number) => boolean,
+): Aggregate<Row, NonNullable<V> | null> {
+  return aggregate({
+    init: (): NonNullable<V> | null => null,
+    step: (best, row: Row) => {
+      const v = value(row);
+      return v != null && (best === null || better(compare(v, best))) ? v : best;
+    },
+    done: (best) => best,
+  });
+}
+
+/**
+ * The least value, skipping `null` and `undefined` (SQL `MIN`); values compare as in `orderBy`.
+ * `null` over no values; the first of equal least values.
+ */
+export function min<Row, V extends Orderable>(
+  value: (row: Row) => V,
+): Aggregate<Row, NonNullable<V> | null> {
+  return extreme(value, (order) => order < 0);
+}
+
+/**
+ * The greatest value, skipping `null` and `undefined` (SQL `MAX`); values compare as in
+ * `orderBy`. `null` over no values; the first of equal greatest values.
+ */
+export function max<Row, V extends Orderable>(
+  value: (row: Row) => V,
+): Aggregate<Row, NonNullable<V> | null> {
+  return extreme(value, (order) => order > 0);
+}
+
+/** No row seen yet; distinct from every row, `null` and `undefined` included. */
+const none: unique symbol = Symbol("none");
+
+/** The first row (SQL `FIRST_VALUE` over a frame). `null` over no rows. */
+export function first<Row>(): Aggregate<Row, Row | null> {
+  return aggregate({
+    init: (): Row | typeof none => none,
+    step: (seen, row: Row) => (seen === none ? row : seen),
+    done: (seen) => (seen === none ? null : seen),
+  });
+}
+
+/** The last row (SQL `LAST_VALUE` over a frame). `null` over no rows. */
+export function last<Row>(): Aggregate<Row, Row | null> {
+  return aggregate({
+    init: (): Row | typeof none => none,
+    step: (_, row: Row) => row,
+    done: (seen) => (seen === none ? null : seen),
+  });
+}
+
+/**
+ * The rows, or a value of each row, in order (SQL `ARRAY_AGG`). An empty array over no rows; every
+ * result is a new array.
+ */
+export function array<Row>(): Aggregate<Row, Row[]>;
+export function array<Row, V>(value: (row: Row) => V): Aggregate<Row, V[]>;
+export function array<Row>(value?: (row: Row) => unknown): Aggregate<Row, unknown[]> {
+  return aggregate({
+    init: (): unknown[] => [],
+    step: (values, row: Row) => {
+      values.push(value === undefined ? row : value(row));
+      return values;
+    },
+    // A copy, so that later steps of a growing frame do not change a result already handed out.
+    done: (values) => values.slice(),
+  });
+}
+
+/** Whether the predicate accepts every row (SQL `BOOL_AND`). `true` over no rows. */
+export function every<Row>(predicate: (row: Row) => unknown): Aggregate<Row, boolean> {
+  return aggregate({
+    init: () => true,
+    step: (all: boolean, row: Row) => all && Boolean(predicate(row)),
+    done: (all) => all,
+  });
+}
+
+/** Whether the predicate accepts some row (SQL `BOOL_OR`). `false` over no rows. */
+export function some<Row>(predicate: (row: Row) => unknown): Aggregate<Row, boolean> {
+  return aggregate({
+    init: () => false,
+    step: (found: boolean, row: Row) => found || Boolean(predicate(row)),
+    done: (found) => found,
+  });
+}
+
+/**
+ * Feed an aggregate or a spec only the rows the predicate accepts (SQL `FILTER (WHERE …)`). It
+ * wraps rather than chains, so that the predicate gets the row type from the surrounding spec.
+ */
+export function filter<Row, Out>(
+  predicate: (row: Row) => unknown,
+  spec: Spec<Row, Out>,
+): Aggregate<Row, Out> {
+  const { init, step, done } = compile(spec);
+  return aggregate({
+    init,
+    step: (state, row: Row) => (predicate(row) ? step(state, row) : state),
+    done,
+  });
+}
+
+/**
+ * Compute a value from the result of an aggregate or a spec, as an SQL expression over aggregates
+ * (`SUM(x) / COUNT(*)`). `derive` is called on every result, as often as `done`.
+ */
+export function derive<Row, Out, Next>(
+  spec: Spec<Row, Out>,
+  compute: (result: Out) => Next,
+): Aggregate<Row, Next> {
+  const { init, step, done } = compile(spec);
+  return aggregate({ init, step, done: (state) => compute(done(state)) });
+}
+
+/** A group of `byKey`: its first key and its state. */
+type Group<K> = { readonly key: K; state: unknown };
+
+/**
+ * Group the rows by a key and fold each group with an aggregate or a spec: a nested `GROUP BY`
+ * whose result is a `Map` from each key to its group's result, in order of first appearance. Keys
+ * compare structurally, as join keys do, and each group keeps the first key it saw. An empty Map
+ * over no rows.
+ */
+export function byKey<Row, K, Out>(
+  key: (row: Row) => K,
+  spec: Spec<Row, Out>,
+): Aggregate<Row, Map<K, Out>> {
+  const { init, step, done } = compile(spec);
+  return aggregate({
+    init: () => ({ index: new KeyMap<Group<K>>(), groups: [] as Group<K>[] }),
+    step: (state, row: Row) => {
+      const k = key(row);
+      let group = state.index.get(k);
+      if (group === undefined) {
+        group = { key: k, state: init() };
+        state.index.set(k, group);
+        state.groups.push(group);
+      }
+      group.state = step(group.state, row);
+      return state;
+    },
+    done: ({ groups }) => new Map(groups.map((group) => [group.key, done(group.state)])),
+  });
+}
+
+/**
+ * Group the rows by a key from a known domain and fold each group with an aggregate or a spec,
+ * into a plain object with every key of the domain, in domain order. A key without rows still
+ * gets the aggregate's empty result (`count` 0, `array` []). A row whose key is outside the
+ * domain throws.
+ */
+export function record<Row, const D extends PropertyKey, Out>(
+  domain: readonly D[],
+  key: (row: Row) => NoInfer<D>,
+  spec: Spec<Row, Out>,
+): Aggregate<Row, Record<D, Out>> {
+  const { init, step, done } = compile(spec);
+  return aggregate({
+    init: () => new Map(domain.map((d) => [d, init()])),
+    step: (cells, row: Row) => {
+      const k = key(row);
+      if (!cells.has(k))
+        throw new RangeError(
+          `record: the key ${show(k)} is not in the domain ${domain.map(show).join(", ")}`,
+        );
+      cells.set(k, step(cells.get(k), row));
+      return cells;
+    },
+    done: (cells) =>
+      Object.fromEntries(Array.from(cells, ([d, state]) => [d, done(state)])) as Record<D, Out>,
+  });
+}
+
+const show = (key: PropertyKey): string =>
+  typeof key === "string" ? JSON.stringify(key) : String(key);

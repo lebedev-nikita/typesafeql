@@ -1,0 +1,61 @@
+# Lint rules
+
+`typesafeql/oxlint` is an oxlint JS plugin, also loadable in ESLint 9, with four rules that find
+hand-written code the library replaces. A diagnostic names its rule as `typesafeql(prefer-join)` in
+oxlint and `typesafeql/prefer-join` in ESLint.
+
+## Act on a diagnostic
+
+Rewrite the reported code as a query; the rule tells which operator, the message names the
+collections:
+
+| Rule and message                                            | Rewrite with                                                                        | Read                        |
+| ----------------------------------------------------------- | ----------------------------------------------------------------------------------- | --------------------------- |
+| `prefer-join`: "a join written as a nested scan"            | the operator in the message: `leftJoin` for `find`, `joinMany` for `filter`         | [joins](joins.md)           |
+| `prefer-join`: "an index built to look rows up"             | a join on the collection the index was built from; delete the index                 | [joins](joins.md)           |
+| `prefer-join`: "a key glued into a string"                  | a join with an array key, `(row) => [row.a, row.b]`                                 | [joins](joins.md)           |
+| `prefer-join`: "a join written as nested loops"             | `join`, or `leftJoin` or `joinMany` to keep rows without a match                    | [joins](joins.md)           |
+| `prefer-group-by`: "keeps totals per key by hand"           | `groupBy(…).agg({ … })`, or `agg(byKey(…))` or `agg(record(…))` for a Map or object | [aggregates](aggregates.md) |
+| `prefer-agg`: "separate passes compute totals"              | one `from(rows).agg({ … })` with an aggregate per total                             | [aggregates](aggregates.md) |
+| `prefer-window`: "reads the previous row" or "the next row" | `window` with `lag` or `lead`                                                       | [windows](windows.md)       |
+
+The rules see the shape of the code, not its types or its purpose, so check the report against the
+fit test of the skill before rewriting. Keep the code and silence the rule on that line, with the
+reason, when it is a hot loop over large data or an algorithm that only looks like a join:
+
+```ts
+declare const samples: readonly { bucket: number; value: number }[];
+const histogram = new Map<number, number>();
+
+// Hot path: called per frame.
+// oxlint-disable-next-line typesafeql/prefer-group-by
+for (const s of samples) histogram.set(s.bucket, (histogram.get(s.bucket) ?? 0) + s.value);
+```
+
+The diagnostic is gone when the code no longer has the reported shape; run the project's lint
+command to confirm.
+
+## Find where the library applies
+
+To list the candidates in a codebase, run the rules over it. In a project that lints with oxlint,
+add the plugin and the rules to its configuration (`.oxlintrc.json`, or the `lint` block of a
+Vite+ `vite.config.ts`):
+
+```json
+{
+  "jsPlugins": ["typesafeql/oxlint"],
+  "rules": {
+    "typesafeql/prefer-join": "warn",
+    "typesafeql/prefer-group-by": "warn",
+    "typesafeql/prefer-agg": "warn",
+    "typesafeql/prefer-window": "warn"
+  }
+}
+```
+
+`typesafeql/oxlint` exports the same object as `recommended`, for `extends` in `oxlint.config.ts`
+or to spread into a Vite+ `lint` block. Options: `prefer-join` takes `{ "semiJoins": true }` to
+also report a `filter` that searches another collection (`semiJoin`, `antiJoin`), and `prefer-agg`
+takes `{ "min": 2 }` to report two passes rather than three.
+
+The rules report neither full-join diffs nor ranking and top-N per group; find those by reading.
