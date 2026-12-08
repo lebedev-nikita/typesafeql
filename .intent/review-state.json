@@ -3,9 +3,9 @@
   "baseline": "3b6560726c58f64d0bc82acf0672cd03ba2bf0dd",
   "items": {
     "skill:skills/typesafeql/SKILL.md": {
-      "fingerprint": "2b3d8ae3b0b257ea09c01f602f8f121c2445281b546a5cf9c004ee4e6bcfbda8",
+      "fingerprint": "7f3ab9f5c553b559594deb2827ccc65f40a1e413e368569431679f22f27a483d",
       "snapshot": {
-        "skills/typesafeql/SKILL.md": "002e998d4a905ac98ce2e8ac2dee6c343ea2fd9b61abff33032cc1a0e3a5ff8e",
+        "skills/typesafeql/SKILL.md": "905923d0967a177baa9a83637c25dbdebb372535f7d963d71c4269ee70d24717",
         "skills/typesafeql/references/aggregates.md": "b6bf8c3049689c4dd0ffbf0180e8fbdcfb8ad00c2c70b5bf955ccf5faf2c7f85",
         "skills/typesafeql/references/diffs.md": "1587cd2bf96950fd1ba2beb06d388b5c45c453e7171353e81bf04746c6c7574c",
         "skills/typesafeql/references/joins.md": "cfa6f029559f06e1b0dcc502519570071a2c7a54b59a507f34ae6771ec30b561",
@@ -31,20 +31,20 @@
         "test/examples.test.ts": "a868a337cc8d1f7440349061a6ab6b555acd35b3b718f94ba660740fc897c83e",
         "test/examples.types.ts": "70b75de507e46651525a0648577fc1eeb138121ce26f645fbc50ef2a22668d83"
       },
-      "head": "b2ab622b3fa7a11c52e886876b089ef42c4591a8",
-      "outcome": "updated",
-      "reason": "Batch 9: record renamed recordUnsafe, with no non-throwing variant, by the Unsafe rule. Updated SKILL.md (Unsafe rule, mapping and reference rows), aggregates.md (nested breakdowns), lint.md (prefer-group-by row), the prefer-group-by message; domain_map.yaml (coverage, tasks, reference reason) and skill_spec.md (batch 9); skill_tree.yaml unchanged. Evidence: 277 tests, vp check, intent maintainer validate, README samples.",
+      "head": "08d2e29834e0f0ae247efe0c446e11b5b4414f60",
+      "outcome": "no-change",
+      "reason": "Release 0.2.0: package.json, metadata.library_version and the planning records stamped 0.2.0, with batch 10 in skill_spec.md; no source or guidance change since the batch 9 review.",
       "evidence": [
-        "Changed: skills/typesafeql/SKILL.md, skills/typesafeql/references/aggregates.md, skills/typesafeql/references/lint.md, src/aggregate.ts, src/index.ts, src/oxlint/prefer-group-by.ts, test/examples.test.ts, test/examples.types.ts at b2ab622b3fa7a11c52e886876b089ef42c4591a8"
+        "Changed: skills/typesafeql/SKILL.md at 08d2e29834e0f0ae247efe0c446e11b5b4414f60"
       ]
     },
     "planning:skills/_artifacts": {
-      "fingerprint": "1d80f179c6c56658a1026d7def7701a4455077525ac1d4232a252aa280d5b1a6",
+      "fingerprint": "422e1e47a49edaabb768406cfc3c12982d52b5c430f653acaf8ae08371a1c7f2",
       "snapshot": {
-        "skills/_artifacts/domain_map.yaml": "a578ef3201d84084237e6ba464a4c08721a2e42f688d70c70873ad64a125b79a",
-        "skills/_artifacts/skill_spec.md": "4f02c7124e4f33cb09185c63adecdddfbbbebd0df655d8837c4bf5732cba43cd",
-        "skills/_artifacts/skill_tree.yaml": "62039b5843b23bc73f8a5098e5b63d7201d07c353b1251254f236458b978ef1d",
-        "skills/typesafeql/SKILL.md": "002e998d4a905ac98ce2e8ac2dee6c343ea2fd9b61abff33032cc1a0e3a5ff8e",
+        "skills/_artifacts/domain_map.yaml": "c0586750640a496bf8604b129e9a5a6afdd11718b346afbb6e8b771ad1858cb4",
+        "skills/_artifacts/skill_spec.md": "29fa6c55d633da4ffd4f05105b906f0af5a9eef19fe149cfbc659bf6376f722f",
+        "skills/_artifacts/skill_tree.yaml": "b645a9be087a2f2faa6f09e8699f9485c5a8506a61b45b4f63940368a43adb7f",
+        "skills/typesafeql/SKILL.md": "905923d0967a177baa9a83637c25dbdebb372535f7d963d71c4269ee70d24717",
         "skills/typesafeql/references/aggregates.md": "b6bf8c3049689c4dd0ffbf0180e8fbdcfb8ad00c2c70b5bf955ccf5faf2c7f85",
         "skills/typesafeql/references/diffs.md": "1587cd2bf96950fd1ba2beb06d388b5c45c453e7171353e81bf04746c6c7574c",
         "skills/typesafeql/references/joins.md": "cfa6f029559f06e1b0dcc502519570071a2c7a54b59a507f34ae6771ec30b561",
@@ -70,11 +70,11 @@
         "test/examples.test.ts": "a868a337cc8d1f7440349061a6ab6b555acd35b3b718f94ba660740fc897c83e",
         "test/examples.types.ts": "70b75de507e46651525a0648577fc1eeb138121ce26f645fbc50ef2a22668d83"
       },
-      "head": "b2ab622b3fa7a11c52e886876b089ef42c4591a8",
-      "outcome": "updated",
-      "reason": "Batch 9: record renamed recordUnsafe, with no non-throwing variant, by the Unsafe rule. Updated SKILL.md (Unsafe rule, mapping and reference rows), aggregates.md (nested breakdowns), lint.md (prefer-group-by row), the prefer-group-by message; domain_map.yaml (coverage, tasks, reference reason) and skill_spec.md (batch 9); skill_tree.yaml unchanged. Evidence: 277 tests, vp check, intent maintainer validate, README samples.",
+      "head": "08d2e29834e0f0ae247efe0c446e11b5b4414f60",
+      "outcome": "no-change",
+      "reason": "Release 0.2.0: package.json, metadata.library_version and the planning records stamped 0.2.0, with batch 10 in skill_spec.md; no source or guidance change since the batch 9 review.",
       "evidence": [
-        "Changed: skills/_artifacts/domain_map.yaml, skills/_artifacts/skill_spec.md, skills/typesafeql/SKILL.md, skills/typesafeql/references/aggregates.md, skills/typesafeql/references/lint.md, src/aggregate.ts, src/index.ts, src/oxlint/prefer-group-by.ts, test/examples.test.ts, test/examples.types.ts at b2ab622b3fa7a11c52e886876b089ef42c4591a8"
+        "Changed: skills/_artifacts/domain_map.yaml, skills/_artifacts/skill_spec.md, skills/_artifacts/skill_tree.yaml, skills/typesafeql/SKILL.md at 08d2e29834e0f0ae247efe0c446e11b5b4414f60"
       ]
     }
   }

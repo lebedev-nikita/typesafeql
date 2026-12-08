@@ -349,3 +349,10 @@ install` gates edits on the skill catalog.
 - **Checks:** unit and type tests, README samples, `intent maintainer validate`.
 - **Remaining work:** the release that ships batches 6 to 9 changes the API of 0.1.1 (`record`
   renamed), so it is a minor version, 0.2.0; stamp the version then.
+
+### Batch 10, 2026-12-08: release 0.2.0
+
+- **Scope assessed:** batches 6 to 9 shipped as a minor version, since renaming `record` to
+  `recordUnsafe` breaks code written against 0.1.1.
+- **Decisions:** `metadata.library_version` and the records stamped 0.2.0; guidance unchanged
+  since batch 9.

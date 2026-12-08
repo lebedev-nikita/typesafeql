@@ -7,7 +7,7 @@ metadata:
     Decide whether TypesafeQL fits an in-memory data transformation, then write correct, idiomatic TypesafeQL on the first try: joins, grouped and nested aggregates, full-join diffs and window functions, with the rules and compile errors that differ from SQL and lodash habits.
   type: core
   library: typesafeql
-  library_version: "0.1.1"
+  library_version: "0.2.0"
 sources:
   - src/*.ts
   - src/oxlint/*.ts
