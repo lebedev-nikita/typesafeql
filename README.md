@@ -84,20 +84,13 @@ console.log(report);
 With TypesafeQL:
 
 ```ts
-import { count, desc, from, max, sum } from "typesafeql";
+import { asc, count, desc, from, max, sum } from "typesafeql";
 
 const report = from(orders)
-  .join(
-    { customer: customers },
-    (o) => o.customerId,
-    (c) => c.id,
-  )
+  .join({ customer: customers }, { customerId: "id" })
   .groupBy((o) => ({ country: o.customer.country, month: o.month }))
   .agg({ orders: count(), revenue: sum((o) => o.total), largest: max((o) => o.total) })
-  .orderBy(
-    (r) => r.month,
-    desc((r) => r.revenue),
-  )
+  .orderBy(asc("month"), desc("revenue"))
   .toArray();
 
 console.log(report);
@@ -203,33 +196,54 @@ console.log(emails); // ["ADA@EXAMPLE.COM"]
 
 `distinct` given column names, or a function of the row, compares those keys instead and keeps the
 first whole row of each, as Postgres's `DISTINCT ON`. After an `orderBy` that picks the best row
-of each key:
+of each key, one row even when several tie; `whereMax` below keeps the ties.
 
 ```ts
 import { desc, from } from "typesafeql";
 
 const biggest = from(orders)
-  .orderBy(desc((o) => o.total))
+  .orderBy(desc("total"))
   .distinct("month")
   .select((o) => [o.month, o.id])
   .toArray();
 console.log(biggest); // [["2026-01", 101], ["2026-02", 104]]
 ```
 
+`whereMax(value, { per })` keeps the rows whose value is the greatest of their group, every row of
+a tie, unchanged and in input order; `whereMin` keeps the least. The value is a column or a
+function of the row. `per` is a column, an array of columns or a function of the row; without it
+the whole query is one group. Rows whose value is `null` or `undefined` drop out, as `max` skips
+them. A second call breaks the ties of the first:
+
+```ts
+import { from } from "typesafeql";
+
+const best = from(orders).whereMax("total", { per: "month" });
+console.log(best.select((o) => o.id).toArray()); // [101, 104, 106]
+
+const earliest = best.whereMin("id", { per: "month" });
+console.log(earliest.select((o) => o.id).toArray()); // [101, 104]
+```
+
 ### Joins
 
-A join matches rows in one of two forms:
+A join matches rows in one of three forms:
 
-- **keys**: two selectors, `(row) => key` and `(other) => key`, run as a hash join. A composite
-  key is a tuple, `(o) => [o.customerId, o.month]`. The two key types must be comparable, so
-  joining a `string` key to a `number` key does not compile.
+- **columns**: `"id"`, a column of that name on both sides, or pairs `{ customerId: "id" }` of a
+  column of the row and one of the other row, several pairs making a composite key. Both sides
+  must have the columns, and the two columns of a pair must have comparable types: one assignable
+  to the other, so joining a `string` column to a `number` column does not compile.
+- **keys**: two selectors, `(row) => key` and `(other) => key`, for a key that is not a column of
+  the row. A composite key is a tuple, `(o) => [o.customer.id, o.month]`. The key types must be
+  comparable, as for columns.
 - **predicate**: one function of both rows, `(row, other) => boolean`, for conditions other than
   equality. It runs as a nested loop, calling the predicate for every pair of rows. It must declare
   both parameters: a lone key selector, the second one forgotten, does not compile.
 
-The matching row goes into a new column named by the source's alias, `{ alias: source }`, which
-must not already be a column of the row; columns are never merged flat. Joins that add a column
-need object rows.
+Columns and keys run as a hash join. The matching row goes into a new column named by the source's
+alias, `{ alias: source }`, which must not already be a column of the row; columns are never merged
+flat. Joins that add a column need object rows. `joinMany`, `joinOne` and `joinOneUnsafe` take
+`{ select }` last, to put a value of each match under the alias instead of the whole row.
 
 | Method          | Row without a match | Row with n matches  | Adds to the row                         |
 | --------------- | ------------------- | ------------------- | --------------------------------------- |
@@ -260,12 +274,8 @@ asserted the match, `byId.get(row.id)!` or `find(…)!`, use `joinOneUnsafe`: it
 import { from } from "typesafeql";
 
 const history = from(customers)
-  .joinMany(
-    { orders },
-    (c) => c.id,
-    (o) => o.customerId,
-  )
-  .select((c) => ({ name: c.name, orders: c.orders.map((o) => o.id) }))
+  .joinMany({ orders }, { id: "customerId" }, { select: (o) => o.id })
+  .select((c) => ({ name: c.name, orders: c.orders }))
   .toArray();
 console.log(history);
 // [
@@ -286,20 +296,12 @@ const tiered = from(orders)
 console.log(tiered);
 // ["101: large", "102: standard", "103: none", "104: standard", "105: standard", "106: standard"]
 
-const silent = from(customers).antiJoin(
-  orders,
-  (c) => c.id,
-  (o) => o.customerId,
-);
+const silent = from(customers).antiJoin(orders, { id: "customerId" });
 console.log(silent.select((c) => c.name).toArray()); // ["Edsger"]
 
 const buyers = from(orders)
-  .joinOneUnsafe(
-    { customer: customers },
-    (o) => o.customerId,
-    (c) => c.id,
-  )
-  .select((o) => o.customer.name)
+  .joinOneUnsafe({ customer: customers }, { customerId: "id" }, { select: (c) => c.name })
+  .select((o) => o.customer)
   .distinct()
   .toArray();
 console.log(buyers); // ["Ada", "Linus", "Grace"]
@@ -333,12 +335,7 @@ const after = [
   { country: "NL", month: "2026-02", budget: 30 },
 ];
 
-const changes = fullJoin(
-  { before },
-  { after },
-  (b) => [b.country, b.month],
-  (a) => [a.country, a.month],
-)
+const changes = fullJoin({ before }, { after }, { country: "country", month: "month" })
   .where((r) => r.before?.budget !== r.after?.budget)
   .select((r) =>
     r.before === null
@@ -428,7 +425,7 @@ const months = from(orders)
   .groupBy("month")
   .agg({
     ids: concat((o) => String(o.id), ", "),
-    biggest: first(desc((o) => o.total)),
+    biggest: first(desc("total")),
   })
   .select((m) => ({ month: m.month, ids: m.ids, biggest: m.biggest?.id }))
   .toArray();
@@ -483,22 +480,30 @@ frame.
   The default is `[-Infinity, 0]` with `orderBy`, which makes running totals, and the whole
   partition without.
 
-The best order of every month, ties included, then one customer's running total and previous
-order:
+The rank of every order in its month, ties sharing a rank, then one customer's running total and
+previous order. To keep only the best rows of each group, `whereMax` is shorter than a rank and a
+`where`.
 
 ```ts
-import { desc, from, lag, rank, sum } from "typesafeql";
+import { asc, desc, from, lag, rank, sum } from "typesafeql";
 
-const best = from(orders)
-  .window({ partitionBy: (o) => o.month, orderBy: desc((o) => o.total) }, { rank: rank() })
-  .where((o) => o.rank === 1)
-  .select((o) => o.id)
+const ranked = from(orders)
+  .window({ partitionBy: (o) => o.month, orderBy: desc("total") }, { rank: rank() })
+  .select((o) => [o.id, o.rank])
   .toArray();
-console.log(best); // [101, 104, 106]
+console.log(ranked);
+// [
+//   [101, 1],
+//   [102, 2],
+//   [103, 4],
+//   [104, 1],
+//   [105, 3],
+//   [106, 1],
+// ]
 
 const timeline = from(orders)
   .where((o) => o.customerId === 1)
-  .window({ orderBy: (o) => o.id }, { running: sum((o) => o.total), previous: lag((o) => o.total) })
+  .window({ orderBy: asc("id") }, { running: sum((o) => o.total), previous: lag((o) => o.total) })
   .select((o) => [o.id, o.total, o.running, o.previous])
   .toArray();
 console.log(timeline);
@@ -537,11 +542,11 @@ pulled into each other's frames, so a running total differs between them. Rankin
 see peers: `rank` and `denseRank` give them one rank.
 
 ```ts
-import { from, sum } from "typesafeql";
+import { asc, from, sum } from "typesafeql";
 
 const february = from(orders)
   .where((o) => o.month === "2026-02")
-  .window({ orderBy: (o) => o.total }, { running: sum((o) => o.total) })
+  .window({ orderBy: asc("total") }, { running: sum((o) => o.total) })
   .select((o) => [o.id, o.total, o.running])
   .toArray();
 
@@ -557,13 +562,14 @@ console.log(february);
 
 ### Ordering
 
-`orderBy` takes one or more keys; a bare selector sorts ascending, `desc(selector)` descending. The
-sort is stable. `null` and `undefined` sort last in both directions. Strings compare by UTF-16
+`orderBy` takes one or more keys, each `asc(key)` or `desc(key)`, where the key is a column name or
+a selector; later keys break the ties of earlier ones. A column name always needs `asc` or `desc`,
+so that the direction is written out. A bare selector also sorts ascending. The sort is stable. `null` and `undefined` sort last in both directions. Strings compare by UTF-16
 code unit, as `<` does, not by locale; numbers and bigints numerically, dates by time, `false`
 before `true`.
 
 ```ts
-import { desc, from } from "typesafeql";
+import { asc, desc, from } from "typesafeql";
 
 const people = [
   { name: "bob", age: null },
@@ -571,11 +577,11 @@ const people = [
   { name: "al", age: 41 },
 ];
 
-const byAge = from(people).orderBy(desc((p) => p.age));
+const byAge = from(people).orderBy(desc("age"));
 console.log(byAge.select((p) => p.name).toArray()); // ["al", "Bea", "bob"]
 
-const byName = from(people).orderBy((p) => p.name);
-console.log(byName.select((p) => p.name).toArray()); // ["Bea", "al", "bob"]
+const byName = from(people).orderBy(asc((p) => p.name.toLowerCase()));
+console.log(byName.select((p) => p.name).toArray()); // ["al", "Bea", "bob"]
 ```
 
 ### Results
@@ -586,7 +592,12 @@ A query runs when it is iterated (`for … of`, spread) or turned into a result:
 - `first()` gives the first row, or `null`, and pulls only that row; `firstUnsafe()` throws on an
   empty query instead;
 - `toMap(key, value?)` and `toRecord(key, value?)` index the rows, or a value of each row, by a
-  key; on a duplicate key the last row wins;
+  key; on a duplicate key the last row wins. `toMap` compares keys as `Map` does, so an array key
+  matches only itself;
+- `toIndex(key, value?)` builds an index whose keys compare structurally, as join keys do:
+  `get([a, b])` finds the row of a composite key with no string glued from its parts, or gives
+  `null`. Use it for
+  lookups outside a query, where a join does not fit;
 - `agg(spec)` folds all rows, as in [Grouping and aggregates](#grouping-and-aggregates);
 - `pipe(operator)` applies a function of the query without leaving the chain, for operators of
   your own.

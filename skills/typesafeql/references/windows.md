@@ -10,7 +10,8 @@ input order:
 
 - `partitionBy: (row) => key`: rows with structurally equal keys form a partition; return an array
   for several columns. Absent: all rows form one partition.
-- `orderBy`: a selector, `desc(selector)` or an array of them; ties keep input order.
+- `orderBy`: `asc(key)`, `desc(key)` or an array of them, the key a column name or a selector, as
+  in `query.orderBy`; ties keep input order.
 - `frame: [from, to]`: the rows the aggregates fold, as row offsets from the current row, `-Infinity`
   or `Infinity` for an open end. `[-2, 0]` is the two rows before and the current one.
 
@@ -36,9 +37,12 @@ The window functions ignore `frame`. An aggregate's default frame depends on `or
 Over the whole partition and over frames open at the start, the cost is linear; any other frame
 folds n × its width rows.
 
-## Top-N per group, ties included
+## The best rows of each group, and top-N
 
-`rank` keeps every row tied for a place; `rowNumber` keeps exactly N rows per partition:
+The best rows of each group, every row of a tie, need no window: `whereMax(value, { per })` keeps
+the rows whose value is the greatest of their group, unchanged and in input order, and `whereMin`
+the least. Chain a second call to break ties. For one row per group without ties,
+`orderBy(desc(…)).distinct(key)` is enough.
 
 ```ts
 import { desc, from, rank } from "typesafeql";
@@ -49,23 +53,32 @@ const sales = [
   { region: "north", month: 1, rep: "cat", amount: 70 },
   { region: "south", month: 1, rep: "dan", amount: 40 },
   { region: "north", month: 2, rep: "ann", amount: 60 },
+  { region: "south", month: 1, rep: "eve", amount: 30 },
 ];
 
 const best = from(sales)
-  .window(
-    { partitionBy: (s) => [s.region, s.month], orderBy: desc((s) => s.amount) },
-    { place: rank() },
-  )
-  .where((s) => s.place === 1)
+  .whereMax("amount", { per: ["region", "month"] })
   .select((s) => [s.region, s.month, s.rep])
   .toArray();
 // [["north", 1, "bob"], ["north", 1, "cat"], ["south", 1, "dan"], ["north", 2, "ann"]]
 ```
 
+For the top N with N above 1, filter on a window: `rank` keeps every row tied for a place,
+`rowNumber` exactly N rows per partition.
+
+```ts
+const topTwo = from(sales)
+  .window({ partitionBy: (s) => [s.region, s.month], orderBy: desc("amount") }, { place: rank() })
+  .where((s) => s.place <= 2)
+  .select((s) => [s.region, s.month, s.rep])
+  .toArray();
+// [["north", 1, "bob"], ["north", 1, "cat"], ["south", 1, "dan"], ["north", 2, "ann"], ["south", 1, "eve"]]
+```
+
 ## Running totals, previous rows and moving averages
 
 ```ts
-import { avg, from, lag, sum } from "typesafeql";
+import { asc, avg, from, lag, sum } from "typesafeql";
 
 const daily = [
   { day: "2026-01-01", visits: 10 },
@@ -75,11 +88,8 @@ const daily = [
 ];
 
 const trend = from(daily)
-  .window(
-    { orderBy: (d) => d.day },
-    { total: sum((d) => d.visits), previous: lag((d) => d.visits) },
-  )
-  .window({ orderBy: (d) => d.day, frame: [-1, 0] }, { moving: avg((d) => d.visits) })
+  .window({ orderBy: asc("day") }, { total: sum((d) => d.visits), previous: lag((d) => d.visits) })
+  .window({ orderBy: asc("day"), frame: [-1, 0] }, { moving: avg((d) => d.visits) })
   .select((d) => ({ ...d, change: d.previous === null ? null : d.visits - d.previous }))
   .toArray();
 // total:    10, 24, 33, 48
@@ -116,14 +126,14 @@ plain JavaScript and reads better; a window pays inside a query, here with the s
 documents, each ending at its own document's end:
 
 ```ts
-import { from, lead } from "typesafeql";
+import { asc, from, lead } from "typesafeql";
 
 declare const headings: readonly { documentId: string; title: string; start: number }[];
 declare const lengths: ReadonlyMap<string, number>;
 
 const sections = from(headings)
   .window(
-    { partitionBy: (h) => h.documentId, orderBy: (h) => h.start },
+    { partitionBy: (h) => h.documentId, orderBy: asc("start") },
     { next: lead((h) => h.start) },
   )
   .select(({ next, ...heading }) => ({
