@@ -24,8 +24,8 @@ export type OrderableKeys<Row> = {
   [K in keyof Row]-?: Row[K] extends Orderable ? K : never;
 }[keyof Row];
 
-/** A sort key: an {@link Order} from {@link asc} or {@link desc}, or a bare selector, ascending. */
-export type OrderKey<Row> = ((row: Row) => Orderable) | Order<Row>;
+/** A sort key: an {@link Order} from {@link asc} or {@link desc}, which write the direction out. */
+export type OrderKey<Row> = Order<Row>;
 
 /**
  * The rows a sort on the column applies to: any with the column orderable, or without it. A row
@@ -55,13 +55,15 @@ function selector(key: PropertyKey | ((row: never) => Orderable)): (row: never) 
 
 /** Compares rows by the keys in turn; 0 when every key is equal. */
 export function comparator<Row>(keys: readonly OrderKey<Row>[]): (a: Row, b: Row) => number {
-  const orders = keys.map((key) => {
-    if (key instanceof Order) return parts(key);
-    if (typeof key !== "function")
+  const orders = keys.map((key: unknown) => {
+    if (key instanceof Order) return parts(key as Order<Row>);
+    if (typeof key === "function")
       throw new TypeError(
-        `Sort by asc(${JSON.stringify(key)}) or desc(${JSON.stringify(key)}): a bare column name has no direction`,
+        "Sort by asc(selector) or desc(selector): a bare selector has no direction",
       );
-    return [key, 1] as const;
+    throw new TypeError(
+      `Sort by asc(${JSON.stringify(key)}) or desc(${JSON.stringify(key)}): a bare column name has no direction`,
+    );
   });
   return (a, b) => {
     for (const [key, direction] of orders) {

@@ -128,11 +128,11 @@ describe("first and last", () => {
     const result = from(sales)
       .groupBy("item")
       .agg({
-        cheapest: first((sale) => sale.price),
-        latest: last((sale) => sale.at),
+        cheapest: first(asc((sale) => sale.price)),
+        latest: last(asc((sale) => sale.at)),
         earliestDear: first(
           desc((sale) => sale.price),
-          (sale) => sale.at,
+          asc((sale) => sale.at),
         ),
       })
       .select((group) => [
@@ -160,7 +160,7 @@ describe("first and last", () => {
 
     const result = from(rows).agg({
       first: first(desc((row) => row.score)),
-      last: last((row) => row.score),
+      last: last(asc((row) => row.score)),
     });
 
     expect(result).toEqual({ first: rows[1], last: rows[2] });

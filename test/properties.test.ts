@@ -6,6 +6,7 @@ import { describe, expect, test } from "vite-plus/test";
 
 import {
   array,
+  asc,
   avg,
   byKey,
   count,
@@ -273,7 +274,7 @@ describe("windows match per-row formulas over sorted partitions", () => {
       expect(
         from(list)
           .window(
-            { partitionBy: (row) => row.k, orderBy: (row) => row.o, frame },
+            { partitionBy: (row) => row.k, orderBy: asc((row) => row.o), frame },
             {
               n: rowNumber(),
               rank: rank(),

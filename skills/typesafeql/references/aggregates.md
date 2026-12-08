@@ -153,11 +153,12 @@ const timesByUser = from(events)
 ## Pick one row per group
 
 To keep the best, first or latest row of each key, sort and keep the first row of each key with
-`distinct` given the key's columns, as Postgres's `DISTINCT ON`; no reversed sort before `toMap`,
-no `!`. To keep every row of a tie, use `whereMax(value, { per })` or `whereMin`, which keep the
-rows whose value is the greatest or least of their group; a second call breaks the ties. Inside a spec beside other totals, `first(...keys)` gives the row of the least key and
-`first(desc(…))` the row of the greatest, ties going to the earliest row. `notNull` drops rows with
-a `null` column and narrows its type, where a `where` would need a type guard written by hand.
+`distinct` given the key's columns, as Postgres's `DISTINCT ON`; no reversed sort before `toMap`, no
+`!`. To keep every row of a tie, use `whereMax(value, { per })` or `whereMin`, which keep the rows
+whose value is the greatest or least of their group; a second call breaks the ties. Inside a spec
+beside other totals, `first(asc(…))` gives the row of the least key and `first(desc(…))` the row of
+the greatest, ties going to the earliest row. `notNull` drops rows with a `null` column and narrows
+its type, where a `where` would need a type guard written by hand.
 
 ```ts
 import { asc, count, desc, first, from } from "typesafeql";

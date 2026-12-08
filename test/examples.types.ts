@@ -3,25 +3,26 @@
 // the data is declared, not defined.
 import {
   array,
+  asc,
   avg,
   byKey,
   count,
+  denseRank,
+  derive,
   desc,
   entries,
   every,
   filter,
   first,
   from,
-  max,
-  recordUnsafe,
-  sum,
-  derive,
-  denseRank,
   fullJoin,
   lag,
   lead,
+  max,
   rank,
+  recordUnsafe,
   rowNumber,
+  sum,
   type Orderable,
   type Query,
 } from "../src/index.ts";
@@ -211,7 +212,7 @@ const mostFrequent = from(references)
   .agg({ n: count() })
   .orderBy(
     desc((r) => r.n),
-    (r) => r.expected,
+    asc((r) => r.expected),
   )
   .first();
 expectType<{ expected: string; n: number } | null>()(mostFrequent);
@@ -416,7 +417,7 @@ expectType<{ club: string; quadra: string; score: number; rank: number }[]>()(be
 declare const headings: readonly { title: string; start: number }[];
 declare const text: string;
 const sections = from(headings)
-  .window({ orderBy: (h) => h.start }, { next: lead((h) => h.start) })
+  .window({ orderBy: asc((h) => h.start) }, { next: lead((h) => h.start) })
   .select(({ next, ...heading }) => ({ ...heading, end: next ?? text.length }))
   .toArray();
 expectType<{ title: string; start: number; end: number }[]>()(sections);
@@ -425,7 +426,7 @@ expectType<{ title: string; start: number; end: number }[]>()(sections);
 const trend = from(pairScores)
   .window({}, { total: sum((p) => p.score) })
   .window(
-    { partitionBy: (p) => p.club, orderBy: [(p) => p.quadra, desc((p) => p.score)] },
+    { partitionBy: (p) => p.club, orderBy: [asc((p) => p.quadra), desc((p) => p.score)] },
     {
       n: rowNumber(),
       dense: denseRank(),
@@ -442,7 +443,7 @@ const trend = from(pairScores)
     },
   )
   .window(
-    { orderBy: (p) => p.n, frame: [-2, 0] },
+    { orderBy: asc((p) => p.n), frame: [-2, 0] },
     { moving: avg((p) => p.score), share: derive(first(), (p) => p!.running / p!.total) },
   )
   .toArray();

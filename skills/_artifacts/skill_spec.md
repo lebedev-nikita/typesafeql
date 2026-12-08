@@ -456,3 +456,20 @@ install` gates edits on the skill catalog.
   `selectedPairs` 8, 12, 4; `sharedQuestionNumbers` 16, 20, 17; `cutHeadings`' index 4, 7, 7;
   `documentBookmarks`' text bookmarks 20, 26, 16.
 - **Remaining work:** none recorded.
+
+### Batch 14, 2026-12-09: every sort key states its direction, release 0.4.0
+
+- **Scope assessed:** the sort keys of `orderBy`, `over.orderBy`, `first` and `last`, after the
+  maintainer asked for `asc` to be required for selectors as well as for column names.
+- **Library changes that touch guidance:**
+  - `OrderKey` is an `Order` only: a bare selector no longer compiles and throws a `TypeError`
+    when the query, window or aggregate is built. `window` checks its `orderBy` when built rather
+    than when run.
+- **Decisions:**
+  - A breaking change in a minor release, 0.4.0, as 0.x allows, with no deprecation release
+    before it: the maintainer chose to require the direction now.
+  - The rule in SKILL.md names all four places a sort key goes; README, references and the
+    domain map write `asc` everywhere.
+- **Checks:** 327 tests, the existing ones rewritten with `asc` and one new test of the rejection
+  in each place; `vp check`, README samples, fallow, `intent maintainer validate`.
+- **Remaining work:** none recorded.

@@ -3,6 +3,7 @@ import { describe, expect, expectTypeOf, test } from "vite-plus/test";
 import {
   aggregate,
   array,
+  asc,
   avg,
   count,
   denseRank,
@@ -141,7 +142,7 @@ describe("lag and lead", () => {
       { title: "a", start: 0 },
     ];
     const sections = from(headings)
-      .window({ orderBy: (h) => h.start }, { next: lead((h) => h.start) })
+      .window({ orderBy: asc((h) => h.start) }, { next: lead((h) => h.start) })
       .select(({ next, ...heading }) => ({ ...heading, end: next ?? 25 }))
       .toArray();
 
@@ -209,7 +210,7 @@ describe("frames", () => {
   const values = [1, 2, 3, 4].map((v) => ({ v }));
   const over = (frame: readonly [number, number]) =>
     from(values)
-      .window({ orderBy: (row) => row.v, frame }, { s: sum((row) => row.v), n: count() })
+      .window({ orderBy: asc((row) => row.v), frame }, { s: sum((row) => row.v), n: count() })
       .select((row) => [row.s, row.n])
       .toArray();
 
@@ -252,7 +253,7 @@ describe("frames", () => {
   test("a moving average over the current row and the one before", () => {
     const rows = from(pairs)
       .window({}, { total: sum((p) => p.score) })
-      .window({ orderBy: (p) => p.quadra, frame: [-1, 0] }, { moving: avg((p) => p.score) })
+      .window({ orderBy: asc((p) => p.quadra), frame: [-1, 0] }, { moving: avg((p) => p.score) })
       .select((p) => [p.quadra, p.score, p.total, p.moving])
       .toArray();
 
@@ -309,7 +310,7 @@ describe("the cost of aggregates over a window", () => {
   test("a frame open at the start is folded incrementally, each row stepped once", () => {
     const { counted, calls } = counting();
     const result = from(rows)
-      .window({ orderBy: (row) => row.i }, { n: counted })
+      .window({ orderBy: asc((row) => row.i) }, { n: counted })
       .toArray();
 
     expect(result.map((row) => row.n)).toEqual(rows.map((row) => row.i + 1));
@@ -319,7 +320,7 @@ describe("the cost of aggregates over a window", () => {
   test("a bounded frame is folded for every row", () => {
     const { counted, calls } = counting();
     from(rows)
-      .window({ orderBy: (row) => row.i, frame: [-2, 0] }, { n: counted })
+      .window({ orderBy: asc((row) => row.i), frame: [-2, 0] }, { n: counted })
       .toArray();
 
     // 1 + 2 + 3 × 98 rows stepped.
@@ -381,7 +382,7 @@ describe("window", () => {
     const trend = from(pairs)
       .window({}, { total: sum((p) => p.score) })
       .window(
-        { partitionBy: (p) => p.club, orderBy: [(p) => p.quadra, desc((p) => p.score)] },
+        { partitionBy: (p) => p.club, orderBy: [asc((p) => p.quadra), desc((p) => p.score)] },
         {
           n: rowNumber(),
           dense: denseRank(),
@@ -398,7 +399,7 @@ describe("window", () => {
         },
       )
       .window(
-        { orderBy: (p) => p.n, frame: [-2, 0] },
+        { orderBy: asc((p) => p.n), frame: [-2, 0] },
         { moving: avg((p) => p.score), share: derive(first(), (p) => p!.running / p!.total) },
       )
       .toArray();

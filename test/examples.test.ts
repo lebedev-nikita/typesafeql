@@ -3,6 +3,7 @@ import { describe, expect, test } from "vite-plus/test";
 
 import {
   array,
+  asc,
   avg,
   byKey,
   count,
@@ -234,7 +235,7 @@ describe("aggregates", () => {
         .agg({ n: count(), correct: sum((r) => Number(r.verdict === "correct")) })
         .orderBy(
           desc((r) => r.n),
-          (r) => r.fn,
+          asc((r) => r.fn),
         )
         .toArray(),
     ).toEqual([
@@ -309,7 +310,7 @@ describe("windows", () => {
     expect(
       from(pairs)
         .window({}, { total: sum((p) => p.score), n: count() })
-        .window({ orderBy: (p) => p.quadra, frame: [-1, 0] }, { moving: avg((p) => p.score) })
+        .window({ orderBy: asc((p) => p.quadra), frame: [-1, 0] }, { moving: avg((p) => p.score) })
         .select((p) => [p.quadra, p.score, p.total, p.n, p.moving])
         .toArray(),
     ).toEqual([
