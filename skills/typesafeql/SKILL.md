@@ -47,18 +47,26 @@ Write plain JavaScript for:
 
 Map each step of the hand-written code to its operator:
 
-| In the code                                                            | TypesafeQL                                                        |
-| ---------------------------------------------------------------------- | ----------------------------------------------------------------- |
-| a `Map` index built only to `.get` inside `.map`, or `.find` in `.map` | `leftJoin` (keeps rows without a match) or `join` (drops them)    |
-| `.filter` inside `.map` to attach children, or a Map of arrays         | `joinMany`                                                        |
-| a match on a range, overlap or other non-equality                      | any join with one predicate of both rows                          |
-| composite string keys such as `` `${a}\0${b}` ``                       | an array key, `(row) => [row.a, row.b]`                           |
-| `filter((x) => ids.has(x.id))` against a `Set` from another list       | `semiJoin`; with `!ids.has`, `antiJoin`                           |
-| `flatMap` over a nested array, keeping the parent                      | `crossJoin({ tag: (row) => row.tags })`                           |
-| grouping, then several `reduce`s or counters in a loop                 | `groupBy(…).agg({ … })`                                           |
-| nested breakdowns (a Map of Records of counts)                         | `agg` with `byKey` and `record`                                   |
-| two lists compared key by key into added, removed, changed             | `fullJoin`                                                        |
-| sorting, then numbering or comparing neighbours within each group      | `window` with `rank`, `rowNumber`, `lag`, `lead`, a running `sum` |
+| In the code                                                             | TypesafeQL                                                             |
+| ----------------------------------------------------------------------- | ---------------------------------------------------------------------- |
+| a `Map` index built only to `.get` inside `.map`, or `.find` in `.map`  | `leftJoin` (keeps rows without a match) or `join` (drops them)         |
+| the same with the match asserted: `byId.get(k)!`, `find(…)!`, a throw   | `joinOneUnsafe`, which throws on a row without exactly one match       |
+| `.filter` inside `.map` to attach children, or a Map of arrays          | `joinMany`                                                             |
+| a match on a range, overlap or other non-equality                       | any join with one predicate of both rows                               |
+| composite string keys such as `` `${a}\0${b}` ``                        | an array key, `(row) => [row.a, row.b]`                                |
+| `filter((x) => ids.has(x.id))` against a `Set` from another list        | `semiJoin`; with `!ids.has`, `antiJoin`                                |
+| `flatMap` over a nested array, keeping the parent                       | `crossJoin({ tag: (row) => row.tags })`                                |
+| grouping, then several `reduce`s or counters in a loop                  | `groupBy(…).agg({ … })`                                                |
+| the best, first or latest row of each group (argmax)                    | `orderBy(…).distinct("key")`, or `first(desc(…))` inside `agg`         |
+| texts joined per key                                                    | `concat((row) => row.text, separator)` inside `agg`                    |
+| a type guard written to drop rows with a `null` column                  | `notNull("column")`                                                    |
+| nested breakdowns (a Map of Records of counts)                          | `agg` with `byKey` and `recordUnsafe`                                  |
+| two lists compared key by key into added, removed, changed              | `fullJoin`                                                             |
+| sorting, then numbering or comparing neighbours within each group       | `window` with `rank`, `rowNumber`, `lag`, `lead`, a running `sum`      |
+| nested `flatMap`s that copy parent fields into each child row           | one `crossJoin({ child: (row) => row.children })` per level            |
+| two lists matched by index, `second[i]` inside `first.map`              | `zip`, `null` past the shorter source; `zipUnsafe` throws instead      |
+| a `let` carrying the last value seen to later rows                      | `window` with `lastValue` over `frame: [-Infinity, 0]`                 |
+| a heading and the rows up to the next one; unordered pairs `slice(i+1)` | read [windows](references/windows.md) and [joins](references/joins.md) |
 
 When a `typesafeql/prefer-…` lint diagnostic is what brought you here, or the task is to find
 where the library applies across a codebase, read [lint](references/lint.md).
@@ -104,19 +112,30 @@ Before writing a family of operators, read its reference:
 
 - joining collections (`join`, `leftJoin`, `joinMany`, `semiJoin`, `antiJoin`, `crossJoin`): read
   [joins](references/joins.md);
-- grouping or summarising (`groupBy`, `agg`, `byKey`, `record`, `filter`, `derive`): read
+- grouping or summarising (`groupBy`, `agg`, `byKey`, `recordUnsafe`, `filter`, `derive`): read
   [aggregates](references/aggregates.md);
 - comparing two versions of a collection (`fullJoin`): read [diffs](references/diffs.md);
 - ranking, top-N, running totals, previous or next rows (`window`): read
   [windows](references/windows.md).
 
-The query methods are `where`, `select`, the joins, `groupBy(…).agg(…)`, `window`, `orderBy`,
-`distinct`, `limit`, `offset` and `pipe(operator)` for a function of the query; the terminals are
+The query methods are `where`, `notNull`, `select`, the joins, `groupBy(…).agg(…)`, `window`,
+`orderBy`, `distinct` (of whole rows, or of the first row per key: `distinct("col")`), `zip`,
+`limit`, `offset` and `pipe(operator)` for a function of the query; the terminals are
 `toArray`, `first`, `toMap`, `toRecord`, `agg`, `for…of` and spread. `entries(mapOrObject)` turns
 a `Map` or a plain object into `{ key, value }` rows.
 
 ### Rules that differ from SQL and lodash
 
+- **An inner `join` drops a row without a match, silently.** Code that asserted the match,
+  `index.get(key)!` or `find(…)!`, failed loudly on missing data; rewrite it with `joinOneUnsafe`,
+  which throws on a row with no match or several, never with `join`. Use `leftJoin` or `joinOne`
+  where a missing match is expected and handled.
+- **Only an `Unsafe` operator throws on the data.** An operator that could throw or give `null`
+  gives `null`; its twin named with `Unsafe` throws a `RangeError` and types the value without
+  `null`: `first()` and `firstUnsafe()`, `joinOne` and `joinOneUnsafe`, `zip` and `zipUnsafe`.
+  `recordUnsafe` throws on a key outside its domain and has no twin; use `byKey` when keys may
+  fall outside a known list.
+  Reach for the `Unsafe` one only where the old code asserted with `!` or a `throw`.
 - **Calls run in the order written**, each on the rows the previous call produced, not in SQL
   clause order. The usual order is `from` → `where` → joins → `groupBy(…).agg({…})` → `where` (this
   is `HAVING`) → `window` → `select` → `orderBy` → `limit`. A `where` before the joins shrinks them;
@@ -147,7 +166,7 @@ a `Map` or a plain object into `{ key, value }` rows.
   SQL `NULL`. Drop rows with a `null` key in a `where` before joining when `null` means "no
   reference".
 - **Absence is always `null`**, never `undefined`: the missing side of `leftJoin` and `fullJoin`,
-  `first()` of an empty query, `avg`, `min` and `max` over no values, `lag` and `lead` at a
+  `joinOne` and `zip`, `first()` of an empty query, `avg`, `min` and `max` over no values, `lag` and `lead` at a
   partition edge. Test it with `=== null` or `??`.
 - **Aggregate modifiers wrap; they never chain**: `count(predicate)`, `filter(predicate, aggregate)`
   and `derive(aggregate, (result) => …)`. An aggregate has no methods.

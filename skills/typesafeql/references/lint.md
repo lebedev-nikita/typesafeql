@@ -9,19 +9,22 @@ oxlint and `typesafeql/prefer-join` in ESLint.
 Rewrite the reported code as a query; the rule tells which operator, the message names the
 collections:
 
-| Rule and message                                            | Rewrite with                                                                        | Read                        |
-| ----------------------------------------------------------- | ----------------------------------------------------------------------------------- | --------------------------- |
-| `prefer-join`: "a join written as a nested scan"            | the operator in the message: `leftJoin` for `find`, `joinMany` for `filter`         | [joins](joins.md)           |
-| `prefer-join`: "an index built to look rows up"             | a join on the collection the index was built from; delete the index                 | [joins](joins.md)           |
-| `prefer-join`: "a key glued into a string"                  | a join with an array key, `(row) => [row.a, row.b]`                                 | [joins](joins.md)           |
-| `prefer-join`: "a join written as nested loops"             | `join`, or `leftJoin` or `joinMany` to keep rows without a match                    | [joins](joins.md)           |
-| `prefer-group-by`: "keeps totals per key by hand"           | `groupBy(…).agg({ … })`, or `agg(byKey(…))` or `agg(record(…))` for a Map or object | [aggregates](aggregates.md) |
-| `prefer-agg`: "separate passes compute totals"              | one `from(rows).agg({ … })` with an aggregate per total                             | [aggregates](aggregates.md) |
-| `prefer-window`: "reads the previous row" or "the next row" | `window` with `lag` or `lead`                                                       | [windows](windows.md)       |
+| Rule and message                                        | Rewrite with                                                                              | Read                        |
+| ------------------------------------------------------- | ----------------------------------------------------------------------------------------- | --------------------------- |
+| `prefer-join`: "a join written as a nested scan"        | the operator in the message: `leftJoin` for `find`, `joinMany` for `filter`               | [joins](joins.md)           |
+| `prefer-join`: "an index built to look rows up"         | a join on the collection the index was built from; delete the index                       | [joins](joins.md)           |
+| `prefer-join`: "a key glued into a string"              | a join with an array key, `(row) => [row.a, row.b]`                                       | [joins](joins.md)           |
+| `prefer-join`: "a join written as nested loops"         | `join`, or `leftJoin` or `joinMany` to keep rows without a match                          | [joins](joins.md)           |
+| `prefer-join`: "asserts that every row … has its match" | `joinOneUnsafe`, which throws like the `!` or `throw` it replaces; never `join`           | [joins](joins.md)           |
+| `prefer-group-by`: "keeps totals per key by hand"       | `groupBy(…).agg({ … })`, or `agg(byKey(…))` or `agg(recordUnsafe(…))` for a Map or object | [aggregates](aggregates.md) |
+| `prefer-agg`: "separate passes compute totals"          | one `from(rows).agg({ … })` with an aggregate per total                                   | [aggregates](aggregates.md) |
+| `prefer-window`: "within a group of equal …"            | `window` with `partitionBy` on that column and `lag` or `lead`                            | [windows](windows.md)       |
 
 The rules see the shape of the code, not its types or its purpose, so check the report against the
-fit test of the skill before rewriting. Keep the code and silence the rule on that line, with the
-reason, when it is a hot loop over large data or an algorithm that only looks like a join:
+fit test of the skill before rewriting; expect about a third of the reports to stay as they are.
+Keep the code and silence the rule on that line, with the reason, when it is a hot loop over large
+data, a render or layout path, a test that must fail on a missing row, or an algorithm that only
+looks like a join:
 
 ```ts
 declare const samples: readonly { bucket: number; value: number }[];
@@ -34,6 +37,11 @@ for (const s of samples) histogram.set(s.bucket, (histogram.get(s.bucket) ?? 0) 
 
 The diagnostic is gone when the code no longer has the reported shape; run the project's lint
 command to confirm.
+
+Judge a rewrite by what it removes, not by its length: `!` after lookups, keys glued into
+strings, several passes over one collection. With a formatter's line width of 80, a join with two
+key selectors takes five lines where a `Map` index and its `get` took two or three, so a rewrite
+that removes none of these is longer and no better; keep the code.
 
 ## Find where the library applies
 
@@ -50,6 +58,21 @@ Vite+ `vite.config.ts`):
     "typesafeql/prefer-agg": "warn",
     "typesafeql/prefer-window": "warn"
   }
+}
+```
+
+Keep the rules at `warn`: set to `error`, every report the fit test rejects becomes a disable
+comment. Turn them off with `overrides` for directories the library does not suit as a whole, such
+as tests that assert row by row and rendering hot paths:
+
+```json
+{
+  "overrides": [
+    {
+      "files": ["**/*.test.ts", "src/components/**"],
+      "rules": { "typesafeql/prefer-join": "off", "typesafeql/prefer-agg": "off" }
+    }
+  ]
 }
 ```
 

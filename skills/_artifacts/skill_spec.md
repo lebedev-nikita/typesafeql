@@ -15,11 +15,11 @@ without the SQL and lodash habits that do not hold here.
 
 | Skill      | Type | Domain                | What it covers                                                               | Failure modes |
 | ---------- | ---- | --------------------- | ---------------------------------------------------------------------------- | ------------- |
-| typesafeql | core | relational-transforms | fit decision, query rules, compile errors; joins, aggregates, diffs, windows | 12            |
+| typesafeql | core | relational-transforms | fit decision, query rules, compile errors; joins, aggregates, diffs, windows | 14            |
 
 ## Failure Mode Inventory
 
-### typesafeql (12 failure modes)
+### typesafeql (14 failure modes)
 
 | #   | Mistake                                              | Priority | Source                              | Cross-skill? |
 | --- | ---------------------------------------------------- | -------- | ----------------------------------- | ------------ |
@@ -35,6 +35,8 @@ without the SQL and lodash habits that do not hold here.
 | 10  | Re-running a query over a one-shot iterator          | MEDIUM   | src/sources.ts                      | —            |
 | 11  | Expecting SQL's RANGE frame for running totals       | MEDIUM   | src/window.ts; test/window.test.ts  | —            |
 | 12  | Expecting toMap or toRecord to collect duplicates    | MEDIUM   | src/query.ts; test/query.test.ts    | —            |
+| 13  | Replacing an asserted lookup with an inner join      | HIGH     | src/query.ts; consumer feedback     | —            |
+| 14  | Picking a group's winner by a reversed sort          | MEDIUM   | src/query.ts; test/keys.test.ts     | —            |
 
 ## Subsystems & Reference Candidates
 
@@ -240,3 +242,110 @@ install` gates edits on the skill catalog.
 - **Scope assessed:** no source change since 0.1.0. The release is the first one published by
   `.github/workflows/release.yml` through npm trusted publishing, with provenance.
 - **Decisions:** `metadata.library_version` and the records stamped 0.1.1; guidance unchanged.
+
+### Batch 6, 2026-12-08: feedback from a consumer codebase
+
+- **Scope assessed:** feedback from adopting 0.1.0 in a 70,000-line TypeScript codebase (Bun,
+  Vite+, oxfmt at width 80) with all four rules at `error`: 84 reports, 47 rewritten, 37 silenced.
+  The library changes below, on the working tree after release 0.1.1.
+- **Library changes that touch guidance:**
+  - `Query.joinOne`: exactly one match per row, a `RangeError` on none or several. The rewrite of
+    `index.get(key)!` and `find(…)!`, which agents had turned into a silently dropping `join`.
+  - `Query.distinct` by columns or by a key function keeps the first whole row of each key
+    (`DISTINCT ON`); `first` and `last` take sort keys (argmin and argmax inside `agg`). Together
+    they replace the reversed sort before `toMap` the consumer needed to pick a group's winner.
+  - `Query.notNull(columns)` drops rows with `null` or `undefined` columns and narrows them, which
+    a `where` on a column cannot without a type guard written by hand.
+  - `concat(value, separator)` joins strings per group, instead of `derive(array(…), join)`.
+  - The rules: `prefer-join` skips passes over a small fixed list (an array literal, a constant
+    written out in the code or imported under an upper-case name), scans that carry a state they
+    branch on, caches filled outside any pass, totals kept per key, a collection the row selects
+    and membership tests on the row's own collection; it reports an asserted match with a message
+    for `joinOne`, and an index that collects rows per key as `joinMany`. Every rule skips code in
+    `page.evaluate` and the like. `prefer-agg` groups only collections named the same way every
+    time, not ones computed anew by a call or an `await`.
+- **Decisions:**
+  - No join by column names to shorten five-line joins at width 80: the maintainer judged the
+    length acceptable and a matter of the consumer's formatter settings; the README and
+    `lint.md` say once that a rewrite is often longer.
+  - `joinOne` throws on several matches too, although the `find(…)!` it replaces took the first.
+  - The rules stay at `warn` in `recommended`; the README and `lint.md` now advise against `error`
+    and show `overrides` for tests and rendering hot paths, which the rules cannot tell by shape.
+  - An imported constant counts as a fixed list by its upper-case name, its initializer being in
+    another file; a local one only by its literal initializer.
+- **Checks:**
+  - Unit and type-level tests for every new operator; 16 new rule tests, among them the silenced
+    places of the consumer reduced to their shape.
+  - The built plugin run over the consumer's code as it was before the rewrite: 84 reports before
+    (the count the consumer saw), 68 after. The 16 that disappeared are all among the 37 the
+    consumer silenced; none of the 47 it rewrote disappeared and none appeared. Of the 21 silenced
+    places still reported, 4 now advise `joinOne` and 7 sit in tests or rendering code that
+    `overrides` covers.
+  - Every runnable example added to the skill was executed against the source and matched its
+    result comment.
+- **Remaining work:** `metadata.library_version` and the records stay at 0.1.1 until the release
+  that ships these changes; stamp them then. Discovery was not re-run: the description did not
+  change.
+
+### Batch 7, 2026-12-08: operations the consumer missed
+
+- **Scope assessed:** a list from the same consumer of patterns written by hand with `flatMap`
+  and `for…of`: unnest, one row per group, neighbours, segments, fill-forward, a null filter,
+  unordered pairs and zip. Each checked against the existing API before adding anything.
+- **Library changes that touch guidance:**
+  - `Query.zip` pairs rows with a source by position and throws on different lengths;
+    `Query.zipSafe` keeps every row with `null` past the source's end.
+  - `Query.joinOneSafe`: `null` where `joinOne` throws, for no match or several.
+  - `lastValue(value)`, `LAST_VALUE … IGNORE NULLS`, carries a value forward in a window.
+  - `window(columns)` without `over`: one partition in input order.
+  - `prefer-window` reports a neighbour only when it is compared with the current row on one
+    column and another of its columns is read: the previous or next row of the same group.
+- **Decisions:**
+  - Maintainer rule: where an operator must choose between throwing and `null`, the plain method
+    throws and a twin with the suffix `Safe` gives `null`. Applied to `joinOne` and `zip`; `zip`
+    lost the `"shortest"` mode it had briefly, now `zipSafe(…).notNull(alias)`.
+  - No new operator for unnest (`crossJoin` per level), one row per group (batch 6), a null filter
+    (`notNull`, batch 6), unordered pairs (self `crossJoin` on `rowNumber`) or segments (running
+    `count` then `groupBy`): each is a few calls, shown in `joins.md` and `windows.md`.
+  - No `pairwise`, and no `prev` or `next` in `select`: no SQL counterpart, and `lead` covers it.
+    A neighbour read in one `map` over one array is plain JavaScript, so `prefer-window` no longer
+    reports it; that changes the fit criteria, in the README, the skill and the rule together.
+  - No new lint rules: nested `flatMap`, pairs and `b[i]` in a lone `map` read well as they are,
+    and the stateful scans of fill-forward and segments are what `prefer-join` now skips.
+- **Checks:** unit and type tests for each operator; the README samples; the new examples of
+  `joins.md` and `windows.md` run against the source and matched their comments; the built plugin
+  over the consumer's code: `prefer-window` 5 reports to 0, all five a lone `xs[i + 1]` in a `map`;
+  84 reports in all before batch 6, 63 now.
+- **Remaining work:** as batch 6, stamp the version at the release. Open question for the
+  maintainer: whether `first()`, which gives `null` on an empty query, should follow the `Safe`
+  rule, a breaking change.
+
+### Batch 8, 2026-12-08: only `Unsafe` operators throw
+
+- **Library changes that touch guidance:** the throwing and the `null`-giving variants swapped
+  names. `first()`, `joinOne` and `zip` never throw: `first()` gives `null` on an empty query, as
+  in 0.1.1, `joinOne` gives `null` for no match or several, `zip` pads with `null` and ignores a
+  longer source. `firstUnsafe()`, `joinOneUnsafe` and `zipUnsafe` throw a `RangeError` instead and
+  type the value without `null`. The `prefer-join` message for an asserted match names
+  `joinOneUnsafe`.
+- **Decisions:** the maintainer reversed the rule of batch 7, which superseded the `Safe`
+  suffix: the suffix marks the operator that can throw, so an agent tells from the name alone
+  which call may fail on the data. The open question of batch 7 is resolved with it: `first()`
+  stays as released, so the change breaks nothing of 0.1.1. Errors on invalid arguments, such as
+  a negative `limit`, are not data and keep throwing when the query is built.
+- **Checks:** unit and type tests for each pair; README samples; `intent maintainer validate`; the
+  `zip` example of `joins.md` run against the source.
+- **Remaining work:** `record` throws on a row whose key is outside its domain, a failure that
+  depends on the data; whether it follows the `Unsafe` rule is for the maintainer to decide.
+
+### Batch 9, 2026-12-08: `record` becomes `recordUnsafe`
+
+- **Library change:** `record` is renamed `recordUnsafe`, with no variant without the suffix: it
+  throws a `RangeError` on a row whose key is outside its domain, a failure that depends on the
+  data, so the `Unsafe` rule of batch 8 applies. Breaking for code written against 0.1.1.
+- **Decisions:** the maintainer chose the `Unsafe` variant only. A variant that does not throw
+  would either drop the row silently or change the result's type with a key for the rest; `byKey`
+  already covers keys outside a known list. Settles the remaining work of batch 8.
+- **Checks:** unit and type tests, README samples, `intent maintainer validate`.
+- **Remaining work:** the release that ships batches 6 to 9 changes the API of 0.1.1 (`record`
+  renamed), so it is a minor version, 0.2.0; stamp the version then.

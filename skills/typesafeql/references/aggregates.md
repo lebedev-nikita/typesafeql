@@ -2,13 +2,13 @@
 
 ## Pick the shape of the result
 
-| You need                                 | Write                                            | Result                      |
-| ---------------------------------------- | ------------------------------------------------ | --------------------------- |
-| one row per group, as a query            | `query.groupBy("a", "b").agg({ … })`             | `Query<{ a, b, …columns }>` |
-| one row per group of a computed key      | `query.groupBy((row) => ({ k: … })).agg({ … })`  | `Query<{ k, …columns }>`    |
-| totals over all rows                     | `query.agg({ … })`                               | the object, not a query     |
-| a `Map` from each key to its totals      | `byKey((row) => key, spec)` inside a spec        | `Map<key, result>`          |
-| an object with every key of a known list | `record(KEYS, (row) => key, spec)` inside a spec | `Record<key, result>`       |
+| You need                                 | Write                                                  | Result                      |
+| ---------------------------------------- | ------------------------------------------------------ | --------------------------- |
+| one row per group, as a query            | `query.groupBy("a", "b").agg({ … })`                   | `Query<{ a, b, …columns }>` |
+| one row per group of a computed key      | `query.groupBy((row) => ({ k: … })).agg({ … })`        | `Query<{ k, …columns }>`    |
+| totals over all rows                     | `query.agg({ … })`                                     | the object, not a query     |
+| a `Map` from each key to its totals      | `byKey((row) => key, spec)` inside a spec              | `Map<key, result>`          |
+| an object with every key of a known list | `recordUnsafe(KEYS, (row) => key, spec)` inside a spec | `Record<key, result>`       |
 
 A **spec** is an aggregate or an object of specs nested to any depth; its result has the same
 shape. `groupBy(…).agg` needs an object with at least one column, while `query.agg` also takes a
@@ -25,6 +25,9 @@ keys compare structurally, so dates and arrays group by value.
 | `avg(value)`                                    | `null`          | yes                          |
 | `min(value)`, `max(value)` (strings, dates too) | `null`          | yes                          |
 | `first()`, `last()`: the whole row              | `null`          | no                           |
+| `first(...keys)`, `last(...keys)`: by order     | `null`          | no                           |
+| `concat(value, separator?)`                     | `""`            | yes                          |
+| `lastValue(value)`: carried ahead in a window   | `null`          | yes                          |
 | `array()`, `array(value)`                       | `[]`            | no                           |
 | `every(predicate)`, `some(predicate)`           | `true`, `false` | not applicable               |
 
@@ -32,7 +35,9 @@ Modifiers wrap an aggregate or a whole spec:
 
 - `filter(predicate, spec)` folds only the rows the predicate accepts (SQL `FILTER (WHERE …)`);
   `count(predicate)` is the short form for counting.
-- `derive(spec, (result) => value)` computes from a result, such as a ratio of two counts.
+- `derive(spec, (result) => value)` computes from a result, such as a ratio of two counts. Reach
+  for a built-in first: `concat` joins texts, where `derive(array(…), (xs) => xs.join(…))` reads
+  worse.
 - `aggregate({ init, step, done })` defines a custom aggregate; `done` must return a value that
   later steps do not change, so copy a mutable accumulator.
 
@@ -80,12 +85,12 @@ named like a key column replaces it.
 
 ## Nested breakdowns
 
-`byKey` and `record` replace nested `Map`s of counters. `record` fills every key of a known list,
+`byKey` and `recordUnsafe` replace nested `Map`s of counters. `recordUnsafe` fills every key of a known list,
 empty ones included, and throws on a key outside it; `byKey` has only the keys that occur. Inside a
 spec the row type flows from the query, so annotate the row only in a spec defined on its own:
 
 ```ts
-import { byKey, count, from, record } from "typesafeql";
+import { byKey, count, from, recordUnsafe } from "typesafeql";
 
 const STATUSES = ["open", "closed"] as const;
 const PRIORITIES = ["high", "low"] as const;
@@ -101,14 +106,14 @@ const tickets: Ticket[] = [
   { team: "api", status: "closed", priority: "high" },
 ];
 
-const byStatus = record(STATUSES, (t: Ticket) => t.status, count());
+const byStatus = recordUnsafe(STATUSES, (t: Ticket) => t.status, count());
 
 const report = from(tickets).agg({
   total: byStatus,
   byTeam: byKey((t) => t.team, byStatus),
   byTeamAndPriority: byKey(
     (t) => t.team,
-    record(PRIORITIES, (t) => t.priority, count()),
+    recordUnsafe(PRIORITIES, (t) => t.priority, count()),
   ),
 });
 // total: { open: 1, closed: 2 }
@@ -143,4 +148,49 @@ const timesByUser = from(events)
     (group) => group.times,
   );
 // { ada: [1, 5], alan: [3] }
+```
+
+## Pick one row per group
+
+To keep the best, first or latest row of each key, sort and keep the first row of each key with
+`distinct` given the key's columns, as Postgres's `DISTINCT ON`; no reversed sort before `toMap`,
+no `!`. Inside a spec beside other totals, `first(...keys)` gives the row of the least key and
+`first(desc(…))` the row of the greatest, ties going to the earliest row. `notNull` drops rows with
+a `null` column and narrows its type, where a `where` would need a type guard written by hand.
+
+```ts
+import { count, desc, first, from } from "typesafeql";
+
+const questions = [
+  { id: "q1", number: "3" },
+  { id: "q1", number: "3" },
+  { id: "q1", number: "4" },
+  { id: null, number: "1" },
+  { id: "q2", number: "7" },
+  { id: "q2", number: "5" },
+];
+
+// For each id, the most frequent number, the smaller one on a tie.
+const usual = from(questions)
+  .notNull("id")
+  .select((q) => ({ id: q.id, number: Number(q.number) }))
+  .groupBy("id", "number")
+  .agg({ occurrences: count() })
+  .orderBy(
+    desc((g) => g.occurrences),
+    (g) => g.number,
+  )
+  .distinct("id")
+  .toMap(
+    (g) => g.id,
+    (g) => g.number,
+  );
+// Map { "q1" => 3, "q2" => 5 }
+
+const perId = from(questions)
+  .notNull("id")
+  .groupBy("id")
+  .agg({ rows: count(), highest: first(desc((q) => Number(q.number))) })
+  .toArray();
+// [{ id: "q1", rows: 3, highest: { id: "q1", number: "4" } }, { id: "q2", rows: 2, highest: { id: "q2", number: "7" } }]
 ```
