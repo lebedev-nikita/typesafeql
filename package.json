@@ -1,6 +1,6 @@
 {
   "name": "typesafeql",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "SQL-inspired, type-safe transformations of in-memory arrays, iterables and objects",
   "keywords": [
     "group-by",

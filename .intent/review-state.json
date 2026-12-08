@@ -3,9 +3,9 @@
   "baseline": "3b6560726c58f64d0bc82acf0672cd03ba2bf0dd",
   "items": {
     "skill:skills/typesafeql/SKILL.md": {
-      "fingerprint": "a8df9d542da59b891428f3d35bcdd49124b10a0933891a554445b917ce389ede",
+      "fingerprint": "07226c1dd01a2ac111d97a503d801811f434d81e3c134bf38943f315ee1b6bb7",
       "snapshot": {
-        "skills/typesafeql/SKILL.md": "f6263cc80ed9bf39d15bb61167007ac7b4749e871847d3a9c624102aea8c3462",
+        "skills/typesafeql/SKILL.md": "ee4a097062c9d572e73dc7a5afce86df1c0df79b14324d9bc0a9f0d4e9bf9cb1",
         "skills/typesafeql/references/aggregates.md": "2accfddf09bf00c591bde27964709f95ef9c141f983d96358703d983c36682d5",
         "skills/typesafeql/references/diffs.md": "1587cd2bf96950fd1ba2beb06d388b5c45c453e7171353e81bf04746c6c7574c",
         "skills/typesafeql/references/joins.md": "c43e6714a603a4aa6b57b94a8a0c56ea9500077414028c8113fbd88ddaae1316",
@@ -31,20 +31,20 @@
         "test/examples.test.ts": "0e8224178738d7720f751dca56d20cfa5ec01ce9c50ca621d8e1122d9d5296eb",
         "test/examples.types.ts": "e61a0e96045866beadc5711fafe08f21e3ad0672b670383fea61e390f8b4b621"
       },
-      "head": "3b6560726c58f64d0bc82acf0672cd03ba2bf0dd",
-      "outcome": "updated",
-      "reason": "Added the oxlint plugin: new reference lint.md, a lint-diagnostic trigger in the description, plugin sources mapped, discovery re-run on three models",
+      "head": "612ac40b888885402861c530c853e1007772311e",
+      "outcome": "no-change",
+      "reason": "Version stamped 0.1.1 for a release without source changes; guidance verified unchanged",
       "evidence": [
-        "Changed: skills/typesafeql/SKILL.md, skills/typesafeql/references/lint.md, src/oxlint/ast.ts, src/oxlint/index.ts, src/oxlint/prefer-agg.ts, src/oxlint/prefer-group-by.ts, src/oxlint/prefer-join.ts, src/oxlint/prefer-window.ts at 3b6560726c58f64d0bc82acf0672cd03ba2bf0dd"
+        "Changed: skills/typesafeql/SKILL.md at 612ac40b888885402861c530c853e1007772311e"
       ]
     },
     "planning:skills/_artifacts": {
-      "fingerprint": "05e92099ff676a7a7a4264fde29532f6b428a3c027abcd7461c9ea429cfa762e",
+      "fingerprint": "f3ffc2604b1e3fc7709fd126bd3d5a03d822e734da0fd99c2a3cd3c67c30b30b",
       "snapshot": {
-        "skills/_artifacts/domain_map.yaml": "f457212fcdb0cb0e77fe20ffa225c6175166092b44858653a111b05b4862d8d4",
-        "skills/_artifacts/skill_spec.md": "2bd1ddfdccb5d5af5d8dbf87ea81a863ca23aad15e72479d8a7793d386d04752",
-        "skills/_artifacts/skill_tree.yaml": "a07fec6c1967d3b287c3e302622f0f419d95da19713713ecc8cb755e5f55818a",
-        "skills/typesafeql/SKILL.md": "f6263cc80ed9bf39d15bb61167007ac7b4749e871847d3a9c624102aea8c3462",
+        "skills/_artifacts/domain_map.yaml": "345b2d9a90a5f1e35ac824d601042b75fcb893fb50002b6a5e58ce82884a446d",
+        "skills/_artifacts/skill_spec.md": "bc1f34782b5f0b56d54ef66f12f8d84805d0a76f5f92b3bc31f47dbb3f11ff94",
+        "skills/_artifacts/skill_tree.yaml": "62039b5843b23bc73f8a5098e5b63d7201d07c353b1251254f236458b978ef1d",
+        "skills/typesafeql/SKILL.md": "ee4a097062c9d572e73dc7a5afce86df1c0df79b14324d9bc0a9f0d4e9bf9cb1",
         "skills/typesafeql/references/aggregates.md": "2accfddf09bf00c591bde27964709f95ef9c141f983d96358703d983c36682d5",
         "skills/typesafeql/references/diffs.md": "1587cd2bf96950fd1ba2beb06d388b5c45c453e7171353e81bf04746c6c7574c",
         "skills/typesafeql/references/joins.md": "c43e6714a603a4aa6b57b94a8a0c56ea9500077414028c8113fbd88ddaae1316",
@@ -70,11 +70,11 @@
         "test/examples.test.ts": "0e8224178738d7720f751dca56d20cfa5ec01ce9c50ca621d8e1122d9d5296eb",
         "test/examples.types.ts": "e61a0e96045866beadc5711fafe08f21e3ad0672b670383fea61e390f8b4b621"
       },
-      "head": "3b6560726c58f64d0bc82acf0672cd03ba2bf0dd",
-      "outcome": "updated",
-      "reason": "Recorded the hosting repository for the first release; guidance unchanged",
+      "head": "612ac40b888885402861c530c853e1007772311e",
+      "outcome": "no-change",
+      "reason": "Version stamped 0.1.1 for a release without source changes; guidance verified unchanged",
       "evidence": [
-        "Changed: skills/_artifacts/domain_map.yaml, skills/_artifacts/skill_spec.md at 3b6560726c58f64d0bc82acf0672cd03ba2bf0dd"
+        "Changed: skills/_artifacts/skill_tree.yaml at 612ac40b888885402861c530c853e1007772311e"
       ]
     }
   }

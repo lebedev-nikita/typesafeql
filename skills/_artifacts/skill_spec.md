@@ -234,3 +234,9 @@ install` gates edits on the skill catalog.
   `repository` field of `package.json`, which is what Intent's consumer discovery needs.
   Distribution stays package-only.
 - **Remaining work:** none recorded.
+
+### Batch 5, 2026-12-08: release 0.1.1
+
+- **Scope assessed:** no source change since 0.1.0. The release is the first one published by
+  `.github/workflows/release.yml` through npm trusted publishing, with provenance.
+- **Decisions:** `metadata.library_version` and the records stamped 0.1.1; guidance unchanged.
