@@ -7,7 +7,7 @@ metadata:
     Decide whether TypesafeQL fits an in-memory data transformation, then write correct, idiomatic TypesafeQL on the first try: joins, grouped and nested aggregates, full-join diffs and window functions, with the rules and compile errors that differ from SQL and lodash habits.
   type: core
   library: typesafeql
-  library_version: "0.3.0"
+  library_version: "0.4.0"
 sources:
   - src/*.ts
   - src/oxlint/*.ts
@@ -183,11 +183,12 @@ a `Map` or a plain object into `{ key, value }` rows.
 - **`toMap` and `toRecord` keep the last row** of a duplicate key, as `new Map(entries)` does; a
   join keeps one row per match. `toMap` compares keys as `Map` does, so an array key finds nothing;
   `toIndex` compares them structurally and its `get` gives `null` for a missing key.
-- **`orderBy` takes `asc(key)` and `desc(key)`**, the key a column name or a selector; further
-  keys break ties. A column name always needs its direction: `orderBy("total")` does not compile.
-  A bare selector still sorts ascending; write `asc` to show the direction. Strings compare by UTF-16 code unit
-  (`"B"` before `"a"`), not by locale; `null` sorts last in both directions. For a locale order,
-  sort the result array with `localeCompare`.
+- **Every sort key is `asc(key)` or `desc(key)`**, the key a column name or a selector, in
+  `orderBy`, `over.orderBy`, `first` and `last`; further keys break ties. Neither
+  `orderBy("total")` nor `orderBy((r) => r.total)` compiles, and a bare key forced through throws a
+  `TypeError`.
+  Strings compare by UTF-16 code unit (`"B"` before `"a"`), not by locale; `null` sorts last in both
+  directions. For a locale order, sort the result array with `localeCompare`.
 
 ### Compile errors
 

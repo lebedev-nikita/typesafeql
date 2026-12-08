@@ -563,10 +563,10 @@ console.log(february);
 ### Ordering
 
 `orderBy` takes one or more keys, each `asc(key)` or `desc(key)`, where the key is a column name or
-a selector; later keys break the ties of earlier ones. A column name always needs `asc` or `desc`,
-so that the direction is written out. A bare selector also sorts ascending. The sort is stable. `null` and `undefined` sort last in both directions. Strings compare by UTF-16
-code unit, as `<` does, not by locale; numbers and bigints numerically, dates by time, `false`
-before `true`.
+a selector; later keys break the ties of earlier ones. Every key needs `asc` or `desc`, so that the
+direction is written out: a bare column name or selector does not compile. The sort is stable.
+`null` and `undefined` sort last in both directions. Strings compare by UTF-16 code unit, as `<`
+does, not by locale; numbers and bigints numerically, dates by time, `false` before `true`.
 
 ```ts
 import { asc, desc, from } from "typesafeql";
