@@ -3,13 +3,13 @@
   "baseline": "3b6560726c58f64d0bc82acf0672cd03ba2bf0dd",
   "items": {
     "skill:skills/typesafeql/SKILL.md": {
-      "fingerprint": "7f3ab9f5c553b559594deb2827ccc65f40a1e413e368569431679f22f27a483d",
+      "fingerprint": "81623ab9badb273295c82f314a37eac0cf990dc7ae961979ab5b6051eda4f74b",
       "snapshot": {
-        "skills/typesafeql/SKILL.md": "905923d0967a177baa9a83637c25dbdebb372535f7d963d71c4269ee70d24717",
+        "skills/typesafeql/SKILL.md": "2304e3dc30452c6589042e9ddf00c5ea66cf5ad0fa481f28059a040c368acdd9",
         "skills/typesafeql/references/aggregates.md": "b6bf8c3049689c4dd0ffbf0180e8fbdcfb8ad00c2c70b5bf955ccf5faf2c7f85",
         "skills/typesafeql/references/diffs.md": "1587cd2bf96950fd1ba2beb06d388b5c45c453e7171353e81bf04746c6c7574c",
-        "skills/typesafeql/references/joins.md": "cfa6f029559f06e1b0dcc502519570071a2c7a54b59a507f34ae6771ec30b561",
-        "skills/typesafeql/references/lint.md": "04341cc47ad1d6726c9230f79008598e004314ad0be0ebc5d7b4f2c82bf56d33",
+        "skills/typesafeql/references/joins.md": "b97504a1e8f2d1c1b383b75444c72fb73d888ccf4a634aa65cbab338893484fd",
+        "skills/typesafeql/references/lint.md": "1626e95bcd6ea2366ed6daf8a0cf5a636f07379c8ed5e58cd9e899c583bb79a8",
         "skills/typesafeql/references/windows.md": "0b78d41b5c72178d2495760edf2221fcd8b03ab910540fb94ee0a028ff0984c5",
         "src/aggregate.ts": "37acdcabfe2d52f9bd7822308f15cf688d77a3ebfcfe62dbc12f40090c6034df",
         "src/alias.ts": "dd2402ab9c445f3f39dab94abcfd778a6b541edb12c2800bf6d389ee6833b8ff",
@@ -18,11 +18,11 @@
         "src/join.ts": "7adac0a4d9329ac09aab57e1c07a1a9e0dbc1b623f654ca063ba353c36b3b686",
         "src/keys.ts": "4314becc40f56d36bbc0f12443d03d1b33501250cba8e0a5c689fe30393c6125",
         "src/order.ts": "c106f44a776332a50c95ae8a9782c7346cac13b74318bd7536b3cf4aef97126e",
-        "src/oxlint/ast.ts": "88e53307b72412b9fb3014a87c95baea45536b11543ef8f93065fc82a366f607",
+        "src/oxlint/ast.ts": "c85328cd7945416e174802ccd44793a98a7b9c111adaea2f3f5d77c6775b68bc",
         "src/oxlint/index.ts": "e6439aef4fbf21183d115d56f318004f68bdd43d0efd1dab790b9869ad60d627",
         "src/oxlint/prefer-agg.ts": "3751ef26356c9af16aad932a85669cf88fae929cba4954d7bbbb14e064df7e9a",
-        "src/oxlint/prefer-group-by.ts": "229091dec472c576b4bbb07171b64c2324d730341f5bcd9f09bb4f95df61f90c",
-        "src/oxlint/prefer-join.ts": "00a415a26aea0bea84c8487f56e1ab5d46c967a2ff4e39ded83b501049568e01",
+        "src/oxlint/prefer-group-by.ts": "511ecbb47ce3ec3c134af23abd4e309905e96006ff74ded6dcaceaf97efdafca",
+        "src/oxlint/prefer-join.ts": "713f9749a0522aead5c16009d462ce4553e5b4c7f26cad8b3a828bccb555f263",
         "src/oxlint/prefer-window.ts": "c9ce29088d5c33f8f908d90f57b6a55e57859b42a60e6ade6940aadbf1fc70e8",
         "src/query.ts": "e48256230ac887b4bf55f3cdf2f10660c8e7e9a835d60a9cd3590f4a56b84c6e",
         "src/sources.ts": "2c56d9825e7392a58a2ec3d942aa541329a54b7746cc1fd0f579beff4b6df18d",
@@ -31,24 +31,24 @@
         "test/examples.test.ts": "a868a337cc8d1f7440349061a6ab6b555acd35b3b718f94ba660740fc897c83e",
         "test/examples.types.ts": "70b75de507e46651525a0648577fc1eeb138121ce26f645fbc50ef2a22668d83"
       },
-      "head": "08d2e29834e0f0ae247efe0c446e11b5b4414f60",
-      "outcome": "no-change",
-      "reason": "Release 0.2.0: package.json, metadata.library_version and the planning records stamped 0.2.0, with batch 10 in skill_spec.md; no source or guidance change since the batch 9 review.",
+      "head": "2ac4263b1125f72b61a15dc5af3f3ec649da3c36",
+      "outcome": "updated",
+      "reason": "Batch 11 and release 0.2.1: prefer-join reports a search or nested loops only on a key equality among the && of the condition, leaves a split over a list of keys and a miss that throws the author's own error, and prefer-group-by skips keys from a fixed list of columns. Updated SKILL.md (fit list), joins.md (first match per key with distinct), lint.md (expected share, the narrowed criteria, stale disable comments); skill_spec.md (batch 11), versions 0.2.1 in domain_map.yaml, skill_tree.yaml and metadata.library_version. Evidence: 283 tests, vp check, fallow, intent maintainer validate, the joins.md example run against src/index.ts, the built plugin over the consumer's code (63 to 47 before its rewrite, 21 to 9 now, none new).",
       "evidence": [
-        "Changed: skills/typesafeql/SKILL.md at 08d2e29834e0f0ae247efe0c446e11b5b4414f60"
+        "Changed: skills/typesafeql/SKILL.md, skills/typesafeql/references/joins.md, skills/typesafeql/references/lint.md, src/oxlint/ast.ts, src/oxlint/prefer-group-by.ts, src/oxlint/prefer-join.ts at 2ac4263b1125f72b61a15dc5af3f3ec649da3c36"
       ]
     },
     "planning:skills/_artifacts": {
-      "fingerprint": "422e1e47a49edaabb768406cfc3c12982d52b5c430f653acaf8ae08371a1c7f2",
+      "fingerprint": "ff2eca7051b40794a2e6266e0a232595f43b4205663faafd174e60472ac39346",
       "snapshot": {
-        "skills/_artifacts/domain_map.yaml": "c0586750640a496bf8604b129e9a5a6afdd11718b346afbb6e8b771ad1858cb4",
-        "skills/_artifacts/skill_spec.md": "29fa6c55d633da4ffd4f05105b906f0af5a9eef19fe149cfbc659bf6376f722f",
-        "skills/_artifacts/skill_tree.yaml": "b645a9be087a2f2faa6f09e8699f9485c5a8506a61b45b4f63940368a43adb7f",
-        "skills/typesafeql/SKILL.md": "905923d0967a177baa9a83637c25dbdebb372535f7d963d71c4269ee70d24717",
+        "skills/_artifacts/domain_map.yaml": "0d961beec511c437696cb120960c3c21520df7c0f3c4527c0710741b33cc7f66",
+        "skills/_artifacts/skill_spec.md": "f20934e77808f25235adb8f64d33f88b9e44d62dee75eff96ad43c9cd26ede53",
+        "skills/_artifacts/skill_tree.yaml": "43f51da447a9958cc84dcf1df49dd3b197579894b4c3d18fe9303b9709eddf98",
+        "skills/typesafeql/SKILL.md": "2304e3dc30452c6589042e9ddf00c5ea66cf5ad0fa481f28059a040c368acdd9",
         "skills/typesafeql/references/aggregates.md": "b6bf8c3049689c4dd0ffbf0180e8fbdcfb8ad00c2c70b5bf955ccf5faf2c7f85",
         "skills/typesafeql/references/diffs.md": "1587cd2bf96950fd1ba2beb06d388b5c45c453e7171353e81bf04746c6c7574c",
-        "skills/typesafeql/references/joins.md": "cfa6f029559f06e1b0dcc502519570071a2c7a54b59a507f34ae6771ec30b561",
-        "skills/typesafeql/references/lint.md": "04341cc47ad1d6726c9230f79008598e004314ad0be0ebc5d7b4f2c82bf56d33",
+        "skills/typesafeql/references/joins.md": "b97504a1e8f2d1c1b383b75444c72fb73d888ccf4a634aa65cbab338893484fd",
+        "skills/typesafeql/references/lint.md": "1626e95bcd6ea2366ed6daf8a0cf5a636f07379c8ed5e58cd9e899c583bb79a8",
         "skills/typesafeql/references/windows.md": "0b78d41b5c72178d2495760edf2221fcd8b03ab910540fb94ee0a028ff0984c5",
         "src/aggregate.ts": "37acdcabfe2d52f9bd7822308f15cf688d77a3ebfcfe62dbc12f40090c6034df",
         "src/alias.ts": "dd2402ab9c445f3f39dab94abcfd778a6b541edb12c2800bf6d389ee6833b8ff",
@@ -57,11 +57,11 @@
         "src/join.ts": "7adac0a4d9329ac09aab57e1c07a1a9e0dbc1b623f654ca063ba353c36b3b686",
         "src/keys.ts": "4314becc40f56d36bbc0f12443d03d1b33501250cba8e0a5c689fe30393c6125",
         "src/order.ts": "c106f44a776332a50c95ae8a9782c7346cac13b74318bd7536b3cf4aef97126e",
-        "src/oxlint/ast.ts": "88e53307b72412b9fb3014a87c95baea45536b11543ef8f93065fc82a366f607",
+        "src/oxlint/ast.ts": "c85328cd7945416e174802ccd44793a98a7b9c111adaea2f3f5d77c6775b68bc",
         "src/oxlint/index.ts": "e6439aef4fbf21183d115d56f318004f68bdd43d0efd1dab790b9869ad60d627",
         "src/oxlint/prefer-agg.ts": "3751ef26356c9af16aad932a85669cf88fae929cba4954d7bbbb14e064df7e9a",
-        "src/oxlint/prefer-group-by.ts": "229091dec472c576b4bbb07171b64c2324d730341f5bcd9f09bb4f95df61f90c",
-        "src/oxlint/prefer-join.ts": "00a415a26aea0bea84c8487f56e1ab5d46c967a2ff4e39ded83b501049568e01",
+        "src/oxlint/prefer-group-by.ts": "511ecbb47ce3ec3c134af23abd4e309905e96006ff74ded6dcaceaf97efdafca",
+        "src/oxlint/prefer-join.ts": "713f9749a0522aead5c16009d462ce4553e5b4c7f26cad8b3a828bccb555f263",
         "src/oxlint/prefer-window.ts": "c9ce29088d5c33f8f908d90f57b6a55e57859b42a60e6ade6940aadbf1fc70e8",
         "src/query.ts": "e48256230ac887b4bf55f3cdf2f10660c8e7e9a835d60a9cd3590f4a56b84c6e",
         "src/sources.ts": "2c56d9825e7392a58a2ec3d942aa541329a54b7746cc1fd0f579beff4b6df18d",
@@ -70,11 +70,11 @@
         "test/examples.test.ts": "a868a337cc8d1f7440349061a6ab6b555acd35b3b718f94ba660740fc897c83e",
         "test/examples.types.ts": "70b75de507e46651525a0648577fc1eeb138121ce26f645fbc50ef2a22668d83"
       },
-      "head": "08d2e29834e0f0ae247efe0c446e11b5b4414f60",
-      "outcome": "no-change",
-      "reason": "Release 0.2.0: package.json, metadata.library_version and the planning records stamped 0.2.0, with batch 10 in skill_spec.md; no source or guidance change since the batch 9 review.",
+      "head": "2ac4263b1125f72b61a15dc5af3f3ec649da3c36",
+      "outcome": "updated",
+      "reason": "Batch 11 and release 0.2.1: prefer-join reports a search or nested loops only on a key equality among the && of the condition, leaves a split over a list of keys and a miss that throws the author's own error, and prefer-group-by skips keys from a fixed list of columns. Updated SKILL.md (fit list), joins.md (first match per key with distinct), lint.md (expected share, the narrowed criteria, stale disable comments); skill_spec.md (batch 11), versions 0.2.1 in domain_map.yaml, skill_tree.yaml and metadata.library_version. Evidence: 283 tests, vp check, fallow, intent maintainer validate, the joins.md example run against src/index.ts, the built plugin over the consumer's code (63 to 47 before its rewrite, 21 to 9 now, none new).",
       "evidence": [
-        "Changed: skills/_artifacts/domain_map.yaml, skills/_artifacts/skill_spec.md, skills/_artifacts/skill_tree.yaml, skills/typesafeql/SKILL.md at 08d2e29834e0f0ae247efe0c446e11b5b4414f60"
+        "Changed: skills/_artifacts/domain_map.yaml, skills/_artifacts/skill_spec.md, skills/_artifacts/skill_tree.yaml, skills/typesafeql/SKILL.md, skills/typesafeql/references/joins.md, skills/typesafeql/references/lint.md, src/oxlint/ast.ts, src/oxlint/prefer-group-by.ts, src/oxlint/prefer-join.ts at 2ac4263b1125f72b61a15dc5af3f3ec649da3c36"
       ]
     }
   }

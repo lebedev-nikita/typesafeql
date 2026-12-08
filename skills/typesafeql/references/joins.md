@@ -70,6 +70,29 @@ const named = from(lines)
   .toArray();
 ```
 
+Where several rows share a key and the first should win, as `find` returns it, join the source
+with one row per key, `from(source).distinct(key)`, first in the source's order:
+
+```ts
+import { from } from "typesafeql";
+
+const annotations = [
+  { id: "a", text: "first" },
+  { id: "a", text: "second" },
+];
+const edits = [{ annotationId: "a" }, { annotationId: "b" }];
+
+const previous = from(edits)
+  .joinOne(
+    { previous: from(annotations).distinct("id") },
+    (edit) => edit.annotationId,
+    (annotation) => annotation.id,
+  )
+  .select((edit) => edit.previous?.text ?? null)
+  .toArray();
+// ["first", null]
+```
+
 ## Name every side of a multi-way join
 
 Start from a sources object so every side has an alias, and select the columns at the end:

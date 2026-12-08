@@ -356,3 +356,34 @@ install` gates edits on the skill catalog.
   `recordUnsafe` breaks code written against 0.1.1.
 - **Decisions:** `metadata.library_version` and the records stamped 0.2.0; guidance unchanged
   since batch 9.
+
+### Batch 11, 2026-12-08: fewer reports not worth a rewrite, release 0.2.1
+
+- **Scope assessed:** the 34 places the consumer still silenced on 0.2.0, with the reasons in their
+  comments. Run without the comments, 0.2.0 no longer reported 13 of them (fixed lists, browser
+  pages, a cache, fresh snapshots); `oxlint --report-unused-disable-directives` finds such stale
+  comments, which `lint.md` now says.
+- **Library changes that touch guidance:** `prefer-join` reports a search or nested loops only when
+  the condition requires a key equality between the two rows among its `&&`; a `filter` keyed on
+  the whole row of a pass over a list of keys (a parameter not destructured) is a split, not a
+  join; a search or a lookup whose miss throws the author's own error right after is left alone,
+  while `find(…)!` still points to `joinOneUnsafe`. `prefer-group-by` skips keys from a pass over a
+  fixed list of columns. The fixed-list check moved to `ast.ts`, shared by both rules.
+- **Decisions:**
+  - Fit criteria narrowed, in the README, the skill and the rules together: one search on a range,
+    an offset or membership, or a split over a list of keys, is plain JavaScript. Predicate joins
+    stay in the API and the references.
+  - No operator for "first match or my own error": the first match per key is
+    `joinOne({ x: from(source).distinct(key) }, …)`, a recipe in `joins.md` and the README, and a
+    custom error stays plain code the rule no longer reports.
+  - No threshold option for small lists: their size is not known from the code.
+  - A patch release, 0.2.1: the API does not change.
+- **Checks:** 6 new rule tests and 3 changed, three former `invalid` cases now `valid` by the
+  criteria change, and guards that a key equality next to ranges, and a destructured list of
+  records, still report. The built plugin over the consumer's code: on the code before its
+  rewrite, 63 reports to 47 and none new; the 16 gone are 12 places it silenced and 4 it rewrote
+  (a membership join, two splits over lists of ids, a top-per-group the rule reported as
+  `joinMany`). On its current code, with the comments removed, 21 to 9: two in rendering code and
+  one in a test, for `overrides`; three asserted or first-match searches; a layout algorithm for
+  `prefer-agg`; two vector or pre-seeded totals for `prefer-group-by`.
+- **Remaining work:** none recorded.

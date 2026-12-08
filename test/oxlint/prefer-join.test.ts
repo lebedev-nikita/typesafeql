@@ -215,6 +215,46 @@ tester.run("prefer-join", rule("prefer-join"), {
       `,
     },
     {
+      name: "a search on a condition without a key equality: ranges, offsets, membership, alternatives",
+      code: `
+        const located = data.fragments.map(({ start, end, id }) => ({
+          id,
+          question: data.questions.find((q) => start >= q.start && end <= q.end)?.id,
+        }));
+        const shifts = selectors.map((s) => edits.filter((e) => e.end <= s.start).length);
+        const owners = fragments.map((f) => annotations.find((a) => a.targets.includes(f.id)));
+        const matches = dossiers.map((d) => entries.filter((e) => e.id === d.key || e.name === d.name));
+        for (const fragment of fragments) {
+          for (const question of questions) {
+            if (fragment.start >= question.start && fragment.end <= question.end) out.push(question);
+          }
+        }
+      `,
+    },
+    {
+      name: "a collection split over a list of keys: grouping, not a join",
+      code: `
+        const batches = functions.flatMap((theme) => answers.filter((a) => a.function === theme));
+        const counts = groupOrder.map((group) => cases.filter((c) => (c.group ?? "training") === group).length);
+      `,
+    },
+    {
+      name: "a search whose miss throws the author's own error",
+      code: `
+        for (const bookmark of bookmarks) {
+          const match = children.find((c) => c.id === bookmark.childId);
+          if (!match) throw new Error(\`Bookmark \${bookmark.id} crosses questions\`);
+          bookmark.blockId = match.blockId;
+        }
+        const byId = new Map(blocks.map((block) => [block.id, block]));
+        const placed = fragments.map((fragment) => {
+          const block = byId.get(fragment.blockId);
+          if (block === undefined) throw new Error("no block");
+          return { fragment, block };
+        });
+      `,
+    },
+    {
       name: "an existence check outside a filter",
       code: `
         const marked = users.map((user) => ({
@@ -282,11 +322,29 @@ tester.run("prefer-join", rule("prefer-join"), {
       errors: [scan("products", "lines", "find", "leftJoin")],
     },
     {
+      name: "a key equality next to other conditions is still a join on that key",
+      code: `
+        const priced = lines.map((line) =>
+          prices.find((p) => p.sku === line.sku && p.from <= line.at && line.at < p.to),
+        );
+      `,
+      errors: [scan("prices", "lines", "find", "leftJoin")],
+    },
+    {
+      name: "a list of records destructured is not a list of keys",
+      code: `
+        const perQuestion = Object.entries(questions).map(([id, question]) =>
+          answers.filter((answer) => answer.questionId === id),
+        );
+      `,
+      errors: [scan("answers", "Object.entries(questions)", "filter", "joinMany")],
+    },
+    {
       name: "a destructured row and collections reached through an object",
       code: `
-        const located = data.fragments.map(({ start, end, id }) => ({
+        const located = data.fragments.map(({ questionId, id }) => ({
           id,
-          question: data.questions.find((q) => start >= q.start && end <= q.end)?.id,
+          question: data.questions.find((q) => q.id === questionId)?.title,
         }));
       `,
       errors: [scan("data.questions", "data.fragments", "find", "leftJoin")],
@@ -307,23 +365,17 @@ tester.run("prefer-join", rule("prefer-join"), {
       ],
     },
     {
-      name: "a match asserted with ! or a throw: a joinOne, which keeps the error loud",
+      name: "a match asserted with !: joinOneUnsafe keeps the error loud",
       code: `
         const views = fragments.map((fragment) => {
           const block = blocks.find((b) => b.id === fragment.blockId)!;
           return { fragment, block };
         });
-        for (const bookmark of bookmarks) {
-          const match = children.find((c) => bookmark.start >= c.start && bookmark.end <= c.end);
-          if (!match) throw new Error("the bookmark crosses questions");
-          bookmark.blockId = match.id;
-        }
         const statuses = new Map(checked.map((status) => [status.label, status]));
         const sealed = cases.map((item) => ({ ...item, status: statuses.get(item.label)! }));
       `,
       errors: [
         { messageId: "asserted", data: { search: "blocks.find(…)", outer: "fragments" } },
-        { messageId: "asserted", data: { search: "children.find(…)", outer: "bookmarks" } },
         { messageId: "asserted", data: { search: "statuses.get(…)", outer: "cases" } },
       ],
     },
@@ -419,11 +471,11 @@ tester.run("prefer-join", rule("prefer-join"), {
       ],
     },
     {
-      name: "nested loops that compare the rows of two collections",
+      name: "nested loops that match the rows of two collections on a key, among other conditions",
       code: `
         for (const fragment of fragments) {
           for (const question of questions) {
-            if (fragment.start >= question.start && fragment.end <= question.end) {
+            if (fragment.documentId === question.documentId && fragment.start >= question.start) {
               out.push({ fragment: fragment.id, question: question.id });
             }
           }

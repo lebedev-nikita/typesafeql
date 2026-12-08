@@ -21,7 +21,11 @@ collections:
 | `prefer-window`: "within a group of equal …"            | `window` with `partitionBy` on that column and `lag` or `lead`                            | [windows](windows.md)       |
 
 The rules see the shape of the code, not its types or its purpose, so check the report against the
-fit test of the skill before rewriting; expect about a third of the reports to stay as they are.
+fit test of the skill before rewriting; expect about one report in five to stay as it is.
+`prefer-join` reports a search only when it matches on a key, and leaves alone a search on
+ranges or membership, a split over a list of keys, and a miss that throws the author's own error.
+Before keeping a `// oxlint-disable-next-line` comment after upgrading the plugin, run
+`oxlint --report-unused-disable-directives`: a newer version may no longer report the line.
 Keep the code and silence the rule on that line, with the reason, when it is a hot loop over large
 data, a render or layout path, a test that must fail on a missing row, or an algorithm that only
 looks like a join:

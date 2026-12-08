@@ -1,12 +1,12 @@
 # domain_map.yaml
 # Library: typesafeql
-# Version: 0.2.0
+# Version: 0.2.1
 # Date: 2026-12-08
 # Status: draft (first batch; one skill)
 
 library:
   name: typesafeql
-  version: 0.2.0
+  version: 0.2.1
   description: SQL-inspired, type-safe transformations of in-memory arrays, iterables and objects
   primary_framework: framework-agnostic
 
