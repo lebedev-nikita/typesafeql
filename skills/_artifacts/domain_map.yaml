@@ -1,12 +1,12 @@
 # domain_map.yaml
 # Library: typesafeql
-# Version: 0.2.2
-# Date: 2026-12-08
+# Version: 0.3.0
+# Date: 2026-12-09
 # Status: draft (first batch; one skill)
 
 library:
   name: typesafeql
-  version: 0.2.2
+  version: 0.3.0
   description: SQL-inspired, type-safe transformations of in-memory arrays, iterables and objects
   primary_framework: framework-agnostic
 
@@ -42,10 +42,13 @@ skills:
         prefer-window, and its recommended configuration
     tasks:
       - Decide whether an in-memory data transformation should use TypesafeQL or plain JavaScript
-      - Match rows of two or more collections by key or by condition and combine them (join,
-        leftJoin, joinMany, joinOne, joinOneUnsafe, semiJoin, antiJoin, crossJoin)
+      - Match rows of two or more collections by column names, key selectors or a condition and
+        combine them, the whole match or a value selected from it (join, leftJoin, joinMany,
+        joinOne, joinOneUnsafe, semiJoin, antiJoin, crossJoin; { select })
       - Pick one row per group, the best, first or latest (orderBy then distinct by key, or first
-        and last by sort keys inside agg)
+        and last by sort keys inside agg), or every row tied for the best (whereMax, whereMin)
+      - Sort by column names with the direction written out (orderBy(asc("a"), desc("b")))
+      - Look values up by a composite key outside a query (toIndex)
       - Match two lists by position (zip, zipUnsafe), flatten nested arrays keeping parent columns
         (crossJoin per level), and pair the rows of one list (self crossJoin on rowNumber)
       - Carry the last present value forward and split rows into segments that each start at a
@@ -61,8 +64,9 @@ skills:
     reference_candidates:
       - topic: joins
         reason: >-
-          nine join operators with zip and the Unsafe twins, key versus predicate matching, nesting
-          with joinMany, unnesting and pairs with crossJoin
+          nine join operators with zip and the Unsafe twins, columns, key selectors or a predicate,
+          a selected value per match, nesting with joinMany, unnesting and pairs with crossJoin, an
+          index with structural keys
       - topic: aggregates
         reason: >-
           twelve aggregates, wrapping modifiers, nested specs with byKey and recordUnsafe, one row per
@@ -70,7 +74,9 @@ skills:
       - topic: diffs
         reason: fullJoin's union row type and its narrowing
       - topic: windows
-        reason: partitions, ordering, row-offset frames and five window functions
+        reason: >-
+          partitions, ordering, row-offset frames and five window functions; the best rows of each
+          group with whereMax, top-N with rank
       - topic: lint
         reason: >-
           four rules and their messages mapped to operators, when to silence a report, and how to
@@ -208,8 +214,30 @@ skills:
         wrong_pattern: |
           .orderBy((g) => g.occurrences, desc((g) => g.number)).toMap((g) => g.id, (g) => g.number)
         correct_pattern: |
-          .orderBy(desc((g) => g.occurrences), (g) => g.number).distinct("id").toMap((g) => g.id, (g) => g.number)
+          .orderBy(desc("occurrences"), asc("number")).distinct("id").toMap((g) => g.id, (g) => g.number)
         source: src/query.ts (Query.distinct); test/keys.test.ts; consumer feedback
+        priority: MEDIUM
+        status: active
+      - mistake: Keeping the best rows of each group through a rank window
+        mechanism: >-
+          A rank column and a `where` on it keep the ties, but need an alias for the rows and a
+          column the result does not want; `whereMax` keeps the same rows and the row type.
+        wrong_pattern: |
+          from({ pair: pairs }).window({ partitionBy: ({ pair }) => pair.club, orderBy: desc(({ pair }) => pair.score) }, { place: rank() }).where(({ place }) => place === 1).select(({ pair }) => pair)
+        correct_pattern: |
+          from(pairs).whereMax("score", { per: "club" })
+        source: src/query.ts (Query.whereMax); test/where-max.test.ts; consumer feedback
+        priority: MEDIUM
+        status: active
+      - mistake: Looking a composite key up in toMap
+        mechanism: >-
+          `toMap` compares keys as `Map` does, so an array key built anew for the lookup is another
+          object and finds nothing; agents then glue the parts into a string.
+        wrong_pattern: |
+          const marks = from(rows).toMap((m) => `${m.place}/${m.field}`); marks.get(`${place}/${field}`)
+        correct_pattern: |
+          const marks = from(rows).toIndex((m) => [m.place, m.field]); marks.get([place, field])
+        source: src/keys.ts (Index); src/query.ts (Query.toIndex); test/to-index.test.ts
         priority: MEDIUM
         status: active
 

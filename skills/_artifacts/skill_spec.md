@@ -420,3 +420,39 @@ install` gates edits on the skill catalog.
   a group's first row, `questionBodies[index]` in a render path) and 4 merged into the one report
   of their pass; on its working tree 0 before and 3 now.
 - **Remaining work:** none recorded.
+
+### Batch 13, 2026-12-09: shorter queries from consumer feedback, release 0.3.0
+
+- **Scope assessed:** the places where the consumer's queries came out longer than the code they
+  replaced (`selectedPairs`, `sharedQuestionNumbers`, `cutHeadings`, `bookmarks.ts`): key
+  selectors the formatter spreads over five lines, matches unpacked by hand after `joinMany` and
+  `joinOne`, a rank window and an alias to keep the best rows of a group, `orderBy` over four lines.
+- **Library changes that touch guidance:**
+  - Every join by key takes column names: `"id"` on both sides, or pairs `{ left: right }`,
+    several for a composite key, checked as key selectors are; `fullJoin` too.
+  - `joinMany`, `joinOne` and `joinOneUnsafe` take `{ select }` last, typing the column `V[]`,
+    `V | null` or `V`.
+  - `whereMax(value, { per })` and `whereMin`: the rows of each group whose value is the greatest
+    or least, ties included, rows unchanged and in input order, `null` and `undefined` skipped.
+  - `asc` beside `desc`, both taking a selector or a column name; a column name needs one of them,
+    a bare name is a type error and a `TypeError`. A bare selector still sorts ascending.
+  - `toIndex(key, value?)`: an index whose keys compare structurally, `get` giving `null` for a
+    missing key. `prefer-join` stays silent on its reads, and on `toMap` reads as before.
+  - Lint messages: `prefer-window` `best` points to `whereMax`; `prefer-join` `compositeKey` names
+    columns and `toIndex`.
+- **Decisions:**
+  - The consumer's developer asked for the direction written out for column names, so a bare
+    column name does not compile. Bare selectors stay ascending for compatibility; the docs write
+    `asc`. Making `asc` mandatory for selectors too is a later, breaking step: a deprecated
+    overload first, then its removal in a minor release.
+  - No `n` or `withTies` on `whereMax`, no `QUALIFY`: top-N with N above 1 stays a rank window.
+  - `Index.get` gives `null`, not `undefined`, following the rule that absence is `null`.
+  - `select` only on the joins that give one row per left row; `join` and `leftJoin` keep the row.
+  - A minor release, 0.3.0.
+- **Checks:** 326 tests, among them new ones for each form, with type-level tests for the rejected
+  columns. In a copy of the consumer with the build linked, the four places rewritten type-check,
+  their tests pass (58), its lint is clean on them, and the rewritten `documentBookmarks` equals the
+  committed one on 2,000 random documents. Lines, before the library, with 0.2.2, with 0.3.0:
+  `selectedPairs` 8, 12, 4; `sharedQuestionNumbers` 16, 20, 17; `cutHeadings`' index 4, 7, 7;
+  `documentBookmarks`' text bookmarks 20, 26, 16.
+- **Remaining work:** none recorded.
