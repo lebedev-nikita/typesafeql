@@ -33,6 +33,7 @@ describe("the built package", () => {
     expect(Object.keys(module).sort()).toEqual([
       "aggregate",
       "array",
+      "asc",
       "avg",
       "byKey",
       "concat",

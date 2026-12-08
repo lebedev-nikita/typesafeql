@@ -1,6 +1,6 @@
 import { describe, expect, expectTypeOf, test } from "vite-plus/test";
 
-import { desc, from } from "../src/index.ts";
+import { asc, desc, from } from "../src/index.ts";
 
 describe("orderBy", () => {
   test("sorts numbers numerically, ascending by default", () => {
@@ -93,5 +93,52 @@ describe("orderBy", () => {
   test("a key that is not orderable is a type error", () => {
     // @ts-expect-error an object is not an orderable key
     from([{ at: { x: 1 } }]).orderBy((row) => row.at);
+  });
+
+  test("sorts by column names, each with its direction written out", () => {
+    const rows = from([
+      { group: "b", n: 2, id: 1 },
+      { group: "a", n: 1, id: 2 },
+      { group: "a", n: 3, id: 3 },
+      { group: "b", n: 2, id: 4 },
+    ])
+      .orderBy(asc("group"), desc("n"))
+      .select((row) => row.id)
+      .toArray();
+
+    expect(rows).toEqual([3, 2, 1, 4]);
+  });
+
+  test("asc takes a selector too, the same as a bare one", () => {
+    const rows = from([{ n: 3 }, { n: 1 }, { n: 2 }])
+      .orderBy(asc((row) => row.n))
+      .toArray();
+
+    expect(rows).toEqual([{ n: 1 }, { n: 2 }, { n: 3 }]);
+  });
+
+  test("a column may be optional, its absent values sorting last", () => {
+    const rows: { id: number; at?: number }[] = [{ id: 1 }, { id: 2, at: 5 }, { id: 3, at: 4 }];
+
+    expect(
+      from(rows)
+        .orderBy(asc("at"))
+        .select((row) => row.id)
+        .toArray(),
+    ).toEqual([3, 2, 1]);
+  });
+
+  test("a column the rows lack, or one that is not orderable, is a type error", () => {
+    // @ts-expect-error the rows have no column "missing"
+    from([{ n: 1 }]).orderBy(desc("missing"));
+    // @ts-expect-error an object is not an orderable key
+    from([{ at: { x: 1 } }]).orderBy(asc("at"));
+  });
+
+  test("a bare column name needs its direction: a type error, and a TypeError when run", () => {
+    // @ts-expect-error write asc("n") or desc("n")
+    expect(() => from([{ n: 1 }]).orderBy("n")).toThrow(
+      new TypeError('Sort by asc("n") or desc("n"): a bare column name has no direction'),
+    );
   });
 });

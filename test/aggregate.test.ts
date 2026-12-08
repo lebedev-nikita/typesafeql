@@ -3,6 +3,7 @@ import { describe, expect, expectTypeOf, test } from "vite-plus/test";
 import {
   aggregate,
   array,
+  asc,
   avg,
   byKey,
   concat,
@@ -167,6 +168,28 @@ describe("first and last", () => {
       first: { id: number; score: number } | null;
       last: { id: number; score: number } | null;
     }>();
+  });
+
+  test("take column names as orderBy does, and still give the whole row", () => {
+    const result = from(sales)
+      .groupBy("item")
+      .agg({ dearest: first(desc("price")), latest: last(asc("at")) })
+      .select((group) => [group.item, group.dearest?.shop, group.latest?.shop])
+      .toArray();
+
+    expect(result).toEqual([
+      ["pen", "c", "c"],
+      ["ink", "b", "b"],
+      ["cup", "a", "a"],
+    ]);
+    const typed = from(sales).agg({ dearest: first(desc("price")) });
+    expectTypeOf(typed).toEqualTypeOf<{ dearest: Sale | null }>();
+  });
+
+  test("given only selectors, outside a spec, take the row type from them", () => {
+    const latest = last(asc((sale: Sale) => sale.at));
+
+    expectTypeOf(latest).toEqualTypeOf<Aggregate<Sale, Sale | null>>();
   });
 });
 

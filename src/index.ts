@@ -1,6 +1,13 @@
 export type { Grouped, Query } from "./query.ts";
 export { entries, from, fullJoin, type Entry } from "./sources.ts";
-export { desc, type Order, type OrderKey, type Orderable } from "./order.ts";
+export {
+  asc,
+  desc,
+  type Order,
+  type OrderKey,
+  type Orderable,
+  type OrderableColumn,
+} from "./order.ts";
 export {
   aggregate,
   array,
