@@ -55,7 +55,7 @@ Map each step of the hand-written code to its operator:
 | a `Map` index built only to `.get` inside `.map`, or `.find` in `.map`       | `leftJoin` (keeps rows without a match) or `join` (drops them), on columns `{ productId: "id" }`              |
 | the same with the match asserted: `byId.get(k)!`, `find(…)!`, a throw        | `joinOneUnsafe`, which throws on a row without exactly one match                                              |
 | `.filter` inside `.map` to attach children, or a Map of arrays               | `joinMany`                                                                                                    |
-| `.map((m) => m.text)` after `joinMany`, `note?.text ?? null` after `joinOne` | `{ select: (m) => m.text }` as the last argument of the join                                                  |
+| `.map((m) => m.text)` after `joinMany`, `note?.text ?? null` after `joinOne` | `{ select: "text" }` (column, dotted path or selector) as the last argument of the join                       |
 | a match on a range, overlap or other non-equality                            | any join with one predicate of both rows                                                                      |
 | composite string keys such as `` `${a}\0${b}` ``                             | columns `{ a: "x", b: "y" }` or an array key `(row) => [row.a, row.b]`; `toIndex` for lookups outside a query |
 | `filter((x) => ids.has(x.id))` against a `Set` from another list             | `semiJoin`; with `!ids.has`, `antiJoin`                                                                       |
@@ -63,7 +63,7 @@ Map each step of the hand-written code to its operator:
 | grouping, then several `reduce`s or counters in a loop                       | `groupBy(…).agg({ … })`                                                                                       |
 | the best, first or latest row of each group (argmax)                         | `orderBy(desc("col")).distinct("key")`, or `first(desc("col"))` inside `agg`                                  |
 | the best rows of each group with ties: a `max`, then a `filter` on it        | `whereMax("col", { per: "key" })`, `whereMin`; chain a second call to break ties                              |
-| texts joined per key                                                         | `concat((row) => row.text, separator)` inside `agg`                                                           |
+| texts joined per key                                                         | `concat("text", separator)` inside `agg`                                                                      |
 | a type guard written to drop rows with a `null` column                       | `notNull("column")`                                                                                           |
 | nested breakdowns (a Map of Records of counts)                               | `agg` with `byKey` and `recordUnsafe`                                                                         |
 | two lists compared key by key into added, removed, changed                   | `fullJoin`                                                                                                    |
@@ -103,7 +103,7 @@ const revenueByCountry = from(customers)
   .join({ order: orders }, { id: "customerId" })
   .where(({ order }) => order.total >= 10)
   .groupBy("country")
-  .agg({ orders: count(), revenue: sum((row) => row.order.total) })
+  .agg({ orders: count(), revenue: sum("order.total") })
   .where((group) => group.revenue >= 16) // HAVING
   .orderBy(desc("revenue"))
   .toArray();
@@ -160,10 +160,17 @@ a `Map` or a plain object into `{ key, value }` rows.
   joined rows must be objects; `from({ customer: customers })` names the starting rows too.
 - **`groupBy(…).agg()` and `window()` merge flat**: their columns land beside the existing ones,
   replacing columns of the same name.
-- **Column names and key selectors run a hash join; one predicate of both rows runs a nested
-  loop**, calling it for every pair, O(n·m). Join on columns, `"id"` or `{ customerId: "id" }`,
-  when the keys are the rows' own columns, on key selectors when a key is computed or nested, and on
-  a predicate only for conditions other than equality.
+- **Columns and dotted paths work wherever a value or key is read**, in `select`, `groupBy({ alias: "a.b" })`,
+  `distinct`, `whereMax`/`whereMin` (and `per`), `orderBy` (`asc`/`desc`), `window` (`partitionBy`,
+  `lag`, `lead`), joins (`KeyColumns` and `{ select }`), `toMap`, `toIndex`, `toRecord`, and
+  value/key aggregates (`sum`, `avg`, `min`, `max`, `lastValue`, `array`, `concat`, `byKey`,
+  `recordUnsafe`). Traversing through `null` or `undefined` produces `null` (typed `T | null`).
+  Predicates (`where`, `count`, `every`, `some`, `filter`) always take functions.
+- **Column names, dotted paths and key selectors run a hash join; one predicate of both rows runs a
+  nested loop**, calling it for every pair, O(n·m). Join on columns or paths, `"id"`,
+  `{ customerId: "id" }` or `{ "order.customerId": "id" }`, when keys are columns or nested paths,
+  on key selectors when a key is computed, and on a predicate only for conditions other than
+  equality.
 - **Keys compare structurally.** A composite key is an array, compared element by element; plain
   objects compare by properties in any order, dates by time, class instances by identity.
   Primitives never match across types: `1`, `"1"` and `1n` are three keys.
@@ -171,8 +178,9 @@ a `Map` or a plain object into `{ key, value }` rows.
   SQL `NULL`. Drop rows with a `null` key in a `where` before joining when `null` means "no
   reference".
 - **Absence is always `null`**, never `undefined`: the missing side of `leftJoin` and `fullJoin`,
-  `joinOne` and `zip`, `first()` of an empty query, `toIndex(…).get` of a missing key, `avg`, `min` and `max` over no values, `lag` and `lead` at a
-  partition edge. Test it with `=== null` or `??`.
+  `joinOne` and `zip`, `first()` of an empty query, `toIndex(…).get` of a missing key, `avg`, `min`
+  and `max` over no values, `lag` and `lead` at a partition edge, and a dotted path whose
+  intermediate object is `null` or `undefined`. Test it with `=== null` or `??`.
 - **Aggregate modifiers wrap; they never chain**: `count(predicate)`, `filter(predicate, aggregate)`
   and `derive(aggregate, (result) => …)`. An aggregate has no methods.
 - **Window frames count rows.** With an `orderBy` a window aggregate folds the rows from the start
@@ -183,8 +191,8 @@ a `Map` or a plain object into `{ key, value }` rows.
 - **`toMap` and `toRecord` keep the last row** of a duplicate key, as `new Map(entries)` does; a
   join keeps one row per match. `toMap` compares keys as `Map` does, so an array key finds nothing;
   `toIndex` compares them structurally and its `get` gives `null` for a missing key.
-- **Every sort key is `asc(key)` or `desc(key)`**, the key a column name or a selector, in
-  `orderBy`, `over.orderBy`, `first` and `last`; further keys break ties. Neither
+- **Every sort key is `asc(key)` or `desc(key)`**, the key a column name, dotted path or selector,
+  in `orderBy`, `over.orderBy`, `first` and `last`; further keys break ties. Neither
   `orderBy("total")` nor `orderBy((r) => r.total)` compiles, and a bare key forced through throws a
   `TypeError`.
   Strings compare by UTF-16 code unit (`"B"` before `"a"`), not by locale; `null` sorts last in both
@@ -194,19 +202,19 @@ a `Map` or a plain object into `{ key, value }` rows.
 
 TypesafeQL encodes its rule in the error message, as a property name that cannot be satisfied:
 
-| The message contains                                                                       | Fix                                                                                                     |
-| ------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------- |
-| `the join keys of the two sides have different types`                                      | Convert one key (`String(order.userId)`); give both composite keys the same arity.                      |
-| `a join predicate takes both rows; pass two key selectors to join by key`                  | Add the missing second key selector; a predicate declares both parameters, `(row, other) => …`.         |
-| `the alias "x" is already a column of the row`                                             | Rename the alias. The `implicitly has an 'any' type` errors on the key selectors vanish with it.        |
-| `a sources object needs exactly one alias`                                                 | One sources object per source: chain one join per collection.                                           |
-| `the two sides of a full join need different aliases`                                      | Rename one side of the `fullJoin`.                                                                      |
-| `pass an object with one column per aggregate or window function`                          | Name the column: `.agg({ n: count() })`, `.window(over, { rank: rank() })`.                             |
-| `The 'this' context of type 'Query<number>' is not assignable to … 'Query<object>'`        | The rows are not objects; name them: `from({ id: ids })`.                                               |
-| `No overload matches this call` on `groupBy(fn)`, `'…' is not assignable to type 'object'` | Return an object from the key function, `(row) => ({ day: row.day })`, or pass column names.            |
-| `is not assignable to type 'MaybeNumber'`                                                  | `sum` and `avg` take numbers; convert with `Number(…)`.                                                 |
-| `MatchingColumn`, or `has no properties in common with`, on the columns of a join          | A side lacks the column, or the pair's two columns cannot match; check both rows, or use key selectors. |
-| `OrderableKeys` on `whereMax` or `whereMin`; `Order<OrderableColumn<"x">>` in `orderBy`    | The rows lack the column, or its values are not orderable; pass a selector that returns one.            |
+| The message contains                                                                         | Fix                                                                                                                                 |
+| -------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| `the join keys of the two sides have different types`                                        | Convert one key (`String(order.userId)`); give both composite keys the same arity.                                                  |
+| `a join predicate takes both rows; pass two key selectors to join by key`                    | Add the missing second key selector; a predicate declares both parameters, `(row, other) => …`.                                     |
+| `the alias "x" is already a column of the row`                                               | Rename the alias. The `implicitly has an 'any' type` errors on the key selectors vanish with it.                                    |
+| `a sources object needs exactly one alias`                                                   | One sources object per source: chain one join per collection.                                                                       |
+| `the two sides of a full join need different aliases`                                        | Rename one side of the `fullJoin`.                                                                                                  |
+| `pass an object with one column per aggregate or window function`                            | Name the column: `.agg({ n: count() })`, `.window(over, { rank: rank() })`.                                                         |
+| `The 'this' context of type 'Query<number>' is not assignable to … 'Query<object>'`          | The rows are not objects; name them: `from({ id: ids })`.                                                                           |
+| `No overload matches this call` on `groupBy(fn)`, `'…' is not assignable to type 'object'`   | Return an object from the key function, `(row) => ({ day: row.day })`, pass column names, or pass a path map `{ day: "meta.day" }`. |
+| `is not assignable to type 'MaybeNumber'`                                                    | `sum` and `avg` take numbers; convert with `Number(…)`.                                                                             |
+| `MatchingColumn`, or `has no properties in common with`, on the columns of a join            | A side lacks the column or path, or the pair's two paths cannot match; check both rows, or use key selectors.                       |
+| `PathTo` on `whereMax`, `whereMin` or aggregates; `Order<OrderableColumn<"x">>` in `orderBy` | The rows lack the column/path, or its value has the wrong type (e.g. non-orderable or non-numeric); pass a selector instead.        |
 
 Fix the reported cause; a cast, `any` or `!` added to silence these errors hides a wrong query.
 

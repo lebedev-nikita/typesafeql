@@ -2,13 +2,14 @@
 
 ## Pick the shape of the result
 
-| You need                                 | Write                                                  | Result                      |
-| ---------------------------------------- | ------------------------------------------------------ | --------------------------- |
-| one row per group, as a query            | `query.groupBy("a", "b").agg({ … })`                   | `Query<{ a, b, …columns }>` |
-| one row per group of a computed key      | `query.groupBy((row) => ({ k: … })).agg({ … })`        | `Query<{ k, …columns }>`    |
-| totals over all rows                     | `query.agg({ … })`                                     | the object, not a query     |
-| a `Map` from each key to its totals      | `byKey((row) => key, spec)` inside a spec              | `Map<key, result>`          |
-| an object with every key of a known list | `recordUnsafe(KEYS, (row) => key, spec)` inside a spec | `Record<key, result>`       |
+| You need                                 | Write                                                       | Result                         |
+| ---------------------------------------- | ----------------------------------------------------------- | ------------------------------ |
+| one row per group, as a query            | `query.groupBy("a", "b").agg({ … })`                        | `Query<{ a, b, …columns }>`    |
+| one row per group from nested paths      | `query.groupBy({ country: "customer.country" }).agg({ … })` | `Query<{ country, …columns }>` |
+| one row per group of a computed key      | `query.groupBy((row) => ({ k: … })).agg({ … })`             | `Query<{ k, …columns }>`       |
+| totals over all rows                     | `query.agg({ … })`                                          | the object, not a query        |
+| a `Map` from each key to its totals      | `byKey("col", spec)` or `byKey((row) => key, spec)`         | `Map<key, result>`             |
+| an object with every key of a known list | `recordUnsafe(KEYS, "col", spec)` or `(row) => key`         | `Record<key, result>`          |
 
 A **spec** is an aggregate or an object of specs nested to any depth; its result has the same
 shape. `groupBy(…).agg` needs an object with at least one column, while `query.agg` also takes a
@@ -30,6 +31,11 @@ keys compare structurally, so dates and arrays group by value.
 | `lastValue(value)`: carried ahead in a window   | `null`          | yes                          |
 | `array()`, `array(value)`                       | `[]`            | no                           |
 | `every(predicate)`, `some(predicate)`           | `true`, `false` | not applicable               |
+
+Every `value` argument (`sum`, `avg`, `min`, `max`, `concat`, `lastValue`, `array`) and key
+argument (`byKey`, `recordUnsafe`) accepts a column name, a dotted path (null-safe on absent
+intermediates, yielding `null`) or a selector function. Predicates (`count`, `every`, `some`,
+`filter`) always take functions.
 
 Modifiers wrap an aggregate or a whole spec:
 
@@ -59,13 +65,10 @@ const perTeam = from(tickets)
   .agg({
     tickets: count(),
     open: count((t) => t.status === "open"),
-    hours: sum((t) => t.hours),
-    meanHours: avg((t) => t.hours),
-    longest: max((t) => t.hours),
-    openHours: filter(
-      (t) => t.status === "open",
-      sum((t) => t.hours),
-    ),
+    hours: sum("hours"),
+    meanHours: avg("hours"),
+    longest: max("hours"),
+    openHours: filter((t) => t.status === "open", sum("hours")),
     closedShare: derive(
       { closed: count((t) => t.status === "closed"), all: count() },
       ({ closed, all }) => closed / all,
@@ -110,11 +113,8 @@ const byStatus = recordUnsafe(STATUSES, (t: Ticket) => t.status, count());
 
 const report = from(tickets).agg({
   total: byStatus,
-  byTeam: byKey((t) => t.team, byStatus),
-  byTeamAndPriority: byKey(
-    (t) => t.team,
-    recordUnsafe(PRIORITIES, (t) => t.priority, count()),
-  ),
+  byTeam: byKey("team", byStatus),
+  byTeamAndPriority: byKey("team", recordUnsafe(PRIORITIES, "priority", count())),
 });
 // total: { open: 1, closed: 2 }
 // byTeam: Map { "web" => { open: 1, closed: 1 }, "api" => { open: 0, closed: 1 } }
@@ -138,15 +138,12 @@ const events = [
   { user: "alan", at: 3 },
 ];
 
-const latest = from(events).toMap((e) => e.user);
+const latest = from(events).toMap("user");
 // Map { "ada" => { user: "ada", at: 5 }, "alan" => { user: "alan", at: 3 } }
 const timesByUser = from(events)
   .groupBy("user")
-  .agg({ times: array((e) => e.at) })
-  .toRecord(
-    (group) => group.user,
-    (group) => group.times,
-  );
+  .agg({ times: array("at") })
+  .toRecord("user", "times");
 // { ada: [1, 5], alan: [3] }
 ```
 
@@ -180,10 +177,7 @@ const usual = from(questions)
   .agg({ occurrences: count() })
   .orderBy(desc("occurrences"), asc("number"))
   .distinct("id")
-  .toMap(
-    (g) => g.id,
-    (g) => g.number,
-  );
+  .toMap("id", "number");
 // Map { "q1" => 3, "q2" => 5 }
 
 // The same, every candidate kept until the second call breaks the tie.

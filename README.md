@@ -88,8 +88,8 @@ import { asc, count, desc, from, max, sum } from "typesafeql";
 
 const report = from(orders)
   .join({ customer: customers }, { customerId: "id" })
-  .groupBy((o) => ({ country: o.customer.country, month: o.month }))
-  .agg({ orders: count(), revenue: sum((o) => o.total), largest: max((o) => o.total) })
+  .groupBy({ country: "customer.country", month: "month" })
+  .agg({ orders: count(), revenue: sum("total"), largest: max("total") })
   .orderBy(asc("month"), desc("revenue"))
   .toArray();
 
@@ -165,13 +165,15 @@ console.log(from({ order: orders }).first());
 `where` keeps the rows a predicate accepts, and narrows the row type when the predicate is a type
 guard. `notNull("column", …)` keeps the rows whose columns are neither `null` nor `undefined` and
 narrows their types, which a predicate on a column cannot. `select` maps every row to a new value,
-`distinct` drops rows structurally equal to an earlier one, `offset` and `limit` skip and take.
+from a function, a column or dotted path (`"customer.country"`), or an object mapping output names
+to paths (`{ customerId: "customerId", month: "month" }`). `distinct` drops rows structurally equal
+to an earlier one, `offset` and `limit` skip and take.
 
 ```ts
 import { from } from "typesafeql";
 
 const busy = from(orders)
-  .select((o) => ({ customerId: o.customerId, month: o.month }))
+  .select({ customerId: "customerId", month: "month" })
   .distinct()
   .where((o) => o.month === "2026-02")
   .limit(2)
@@ -229,13 +231,14 @@ console.log(earliest.select((o) => o.id).toArray()); // [101, 104]
 
 A join matches rows in one of three forms:
 
-- **columns**: `"id"`, a column of that name on both sides, or pairs `{ customerId: "id" }` of a
-  column of the row and one of the other row, several pairs making a composite key. Both sides
-  must have the columns, and the two columns of a pair must have comparable types: one assignable
-  to the other, so joining a `string` column to a `number` column does not compile.
-- **keys**: two selectors, `(row) => key` and `(other) => key`, for a key that is not a column of
-  the row. A composite key is a tuple, `(o) => [o.customer.id, o.month]`. The key types must be
-  comparable, as for columns.
+- **columns or paths**: `"id"` (or `"meta.id"`), a column or dotted path on both sides, or pairs
+  `{ customerId: "id" }` (or `{ "order.customerId": "id" }`) of a path of the row and one of the
+  other row, several pairs making a composite key. Both sides must have the paths, and the two
+  paths of a pair must have comparable types: one assignable to the other, so joining a `string`
+  column to a `number` column does not compile.
+- **keys**: two selectors, `(row) => key` and `(other) => key`, for a key that is computed rather
+  than read at a path. A composite key is a tuple, `(o) => [o.customer.id, o.month]`. The key types
+  must be comparable, as for columns.
 - **predicate**: one function of both rows, `(row, other) => boolean`, for conditions other than
   equality. It runs as a nested loop, calling the predicate for every pair of rows. It must declare
   both parameters: a lone key selector, the second one forgotten, does not compile.
@@ -243,7 +246,8 @@ A join matches rows in one of three forms:
 Columns and keys run as a hash join. The matching row goes into a new column named by the source's
 alias, `{ alias: source }`, which must not already be a column of the row; columns are never merged
 flat. Joins that add a column need object rows. `joinMany`, `joinOne` and `joinOneUnsafe` take
-`{ select }` last, to put a value of each match under the alias instead of the whole row.
+`{ select }` last — a selector function or a column/dotted path — to put a value of each match under
+the alias instead of the whole row.
 
 | Method          | Row without a match | Row with n matches  | Adds to the row                         |
 | --------------- | ------------------- | ------------------- | --------------------------------------- |
@@ -274,8 +278,8 @@ asserted the match, `byId.get(row.id)!` or `find(…)!`, use `joinOneUnsafe`: it
 import { from } from "typesafeql";
 
 const history = from(customers)
-  .joinMany({ orders }, { id: "customerId" }, { select: (o) => o.id })
-  .select((c) => ({ name: c.name, orders: c.orders }))
+  .joinMany({ orders }, { id: "customerId" }, { select: "id" })
+  .select({ name: "name", orders: "orders" })
   .toArray();
 console.log(history);
 // [
@@ -300,8 +304,8 @@ const silent = from(customers).antiJoin(orders, { id: "customerId" });
 console.log(silent.select((c) => c.name).toArray()); // ["Edsger"]
 
 const buyers = from(orders)
-  .joinOneUnsafe({ customer: customers }, { customerId: "id" }, { select: (c) => c.name })
-  .select((o) => o.customer)
+  .joinOneUnsafe({ customer: customers }, { customerId: "id" }, { select: "name" })
+  .select("customer")
   .distinct()
   .toArray();
 console.log(buyers); // ["Ada", "Linus", "Grace"]
@@ -351,16 +355,19 @@ console.log(changes); // ["UK: 100 → 120", "removed FI", "added NL"]
 
 ### Grouping and aggregates
 
-`groupBy` takes one or more column names, or a function that gives each row an object whose
-properties become the group's columns. `agg` then adds one column per aggregate. `agg` on a query
-without `groupBy` folds all its rows into one value of the spec's shape.
+`groupBy` takes one or more column names, an object mapping output column names to paths
+(`{ country: "customer.country", month: "month" }`), or a function that gives each row an object
+whose properties become the group's columns. `agg` then adds one column per aggregate. `agg` on a
+query without `groupBy` folds all its rows into one value of the spec's shape.
 
 The aggregates are `count`, `sum`, `avg`, `min`, `max`, `first`, `last`, `lastValue`, `array`,
-`concat`, `every` and `some`. `sum`, `avg`, `lastValue` and `concat` skip `null` and `undefined`
-values, and `count` takes
-an optional predicate. `first` and `last` give the first and last row; given sort keys, as
-`orderBy` takes them, they give the first and last row in that order, the row of the least or
-greatest value. `concat(value, separator)` joins strings, as SQL's `STRING_AGG`. Three functions wrap an aggregate, or a whole object of them:
+`concat`, `every` and `some`. Every value or key argument (`sum`, `avg`, `min`, `max`, `lastValue`,
+`array`, `concat`, `byKey`, `recordUnsafe`) accepts a column name, a dotted path or a selector
+function; predicates (`count`, `every`, `some`, `filter`) are functions. `sum`, `avg`, `lastValue`
+and `concat` skip `null` and `undefined` values, and `count` takes an optional predicate. `first`
+and `last` give the first and last row; given sort keys, as `orderBy` takes them, they give the
+first and last row in that order, the row of the least or greatest value. `concat(value, separator)`
+joins strings, as SQL's `STRING_AGG`. Three functions wrap an aggregate, or a whole object of them:
 
 - `filter(predicate, spec)` feeds it only the rows the predicate accepts, as SQL's
   `FILTER (WHERE …)`;
@@ -377,11 +384,8 @@ const perCustomer = from(orders)
   .agg({
     orders: count(),
     refunds: count((o) => o.status === "refunded"),
-    revenue: filter(
-      (o) => o.status === "paid",
-      sum((o) => o.total),
-    ),
-    average: avg((o) => o.total),
+    revenue: filter((o) => o.status === "paid", sum("total")),
+    average: avg("total"),
     paidShare: derive(
       { n: count(), paid: count((o) => o.status === "paid") },
       ({ n, paid }) => paid / n,
@@ -396,16 +400,9 @@ console.log(perCustomer);
 // ]
 
 const summary = from(orders).agg({
-  revenue: sum((o) => o.total),
-  byStatus: recordUnsafe(["paid", "refunded"], (o) => o.status, count()),
-  byMonth: byKey(
-    (o) => o.month,
-    recordUnsafe(
-      ["paid", "refunded"],
-      (o) => o.status,
-      sum((o) => o.total),
-    ),
-  ),
+  revenue: sum("total"),
+  byStatus: recordUnsafe(["paid", "refunded"], "status", count()),
+  byMonth: byKey("month", recordUnsafe(["paid", "refunded"], "status", sum("total"))),
 });
 console.log(summary);
 // {
@@ -471,10 +468,12 @@ flat into the row, replacing columns of the same names. A column is either a win
 computed from the row's place in its partition, or any aggregate or spec, folded over the row's
 frame.
 
-- `over`: `partitionBy` (one partition when absent), `orderBy` (as in `orderBy`), `frame`. Leave
-  it out, `window(columns)`, for one partition in input order.
+- `over`: `partitionBy` (a column or dotted path, several paths, or a function; one partition when
+  absent), `orderBy` (as in `orderBy`), `frame`. Leave it out, `window(columns)`, for one partition
+  in input order.
 - Window functions: `rowNumber`, `rank`, `denseRank`, `lag` and `lead` (`null` past the end of the
-  partition), and custom ones from `windowFunction`.
+  partition; their value may be a column, dotted path or selector), and custom ones from
+  `windowFunction`.
 - `frame: [from, to]` gives the rows an aggregate folds as offsets from the current row in window
   order; `[-2, 0]` is the two rows before and the current one, `±Infinity` leaves an end open.
   The default is `[-Infinity, 0]` with `orderBy`, which makes running totals, and the whole
@@ -488,7 +487,7 @@ previous order. To keep only the best rows of each group, `whereMax` is shorter 
 import { asc, desc, from, lag, rank, sum } from "typesafeql";
 
 const ranked = from(orders)
-  .window({ partitionBy: (o) => o.month, orderBy: desc("total") }, { rank: rank() })
+  .window({ partitionBy: "month", orderBy: desc("total") }, { rank: rank() })
   .select((o) => [o.id, o.rank])
   .toArray();
 console.log(ranked);
@@ -503,7 +502,7 @@ console.log(ranked);
 
 const timeline = from(orders)
   .where((o) => o.customerId === 1)
-  .window({ orderBy: asc("id") }, { running: sum((o) => o.total), previous: lag((o) => o.total) })
+  .window({ orderBy: asc("id") }, { running: sum("total"), previous: lag("total") })
   .select((o) => [o.id, o.total, o.running, o.previous])
   .toArray();
 console.log(timeline);
@@ -531,8 +530,8 @@ const log = [
   { day: 4, status: null },
 ];
 const statuses = from(log)
-  .window({ frame: [-Infinity, 0] }, { status: lastValue((e) => e.status) })
-  .select((e) => e.status)
+  .window({ frame: [-Infinity, 0] }, { status: lastValue("status") })
+  .select("status")
   .toArray();
 console.log(statuses); // ["open", "open", "closed", "closed"]
 ```
@@ -562,9 +561,10 @@ console.log(february);
 
 ### Ordering
 
-`orderBy` takes one or more keys, each `asc(key)` or `desc(key)`, where the key is a column name or
-a selector; later keys break the ties of earlier ones. Every key needs `asc` or `desc`, so that the
-direction is written out: a bare column name or selector does not compile. The sort is stable.
+`orderBy` takes one or more keys, each `asc(key)` or `desc(key)`, where the key is a column name,
+a dotted path or a selector; later keys break the ties of earlier ones. Every key needs `asc` or
+`desc`, so that the direction is written out: a bare column name or selector does not compile. The
+sort is stable.
 `null` and `undefined` sort last in both directions. Strings compare by UTF-16 code unit, as `<`
 does, not by locale; numbers and bigints numerically, dates by time, `false` before `true`.
 
@@ -605,10 +605,7 @@ A query runs when it is iterated (`for … of`, spread) or turned into a result:
 ```ts
 import { desc, from, type Query } from "typesafeql";
 
-const lastOrder = from(orders).toRecord(
-  (o) => o.customerId,
-  (o) => o.id,
-);
+const lastOrder = from(orders).toRecord("customerId", "id");
 console.log(lastOrder); // { 1: 105, 2: 106, 3: 104 }
 
 const top =
@@ -704,9 +701,9 @@ typed rows without `!`, array keys instead of glued strings, and one pass for se
 
 - **Absence is `null`, never `undefined`.** The missing side of `leftJoin`, `joinOne`, `zip` and
   `fullJoin`, `lag` and `lead` past the ends of the partition, `avg`, `min`, `max`, `first`,
-  `last` and `lastValue` over no values, and `first()` on an empty query are all `null`.
-  `toMap` and `toRecord` return a plain `Map` and object, where a missing key reads as `undefined`
-  as usual.
+  `last` and `lastValue` over no values, `first()` on an empty query, and a dotted path whose
+  intermediate object is `null` or `undefined` are all `null`. `toMap` and `toRecord` return a
+  plain `Map` and object, where a missing key reads as `undefined` as usual.
 - **Only an `Unsafe` operator throws on the data.** Where an operator could throw or give `null`, it
   gives `null`, and a twin named with `Unsafe` throws a `RangeError` instead: `firstUnsafe()` on an
   empty query, `joinOneUnsafe` on a row with no match or several, `zipUnsafe` on sides of different

@@ -18,16 +18,17 @@
 `join`, `leftJoin`, `joinMany`, `joinOne` and `joinOneUnsafe` take a sources object
 `{ alias: source }` and then the condition in one of three forms:
 
-- column names: `"id"` for a column of that name on both sides, or pairs `{ productId: "id" }` of
-  a column of the row and one of the other row, several pairs for a composite key. They reach the
-  row's own columns only; a column of a joined side, `row.order.customerId`, needs a selector;
-- two key selectors, `(row) => key` and `(other) => key`;
+- column names or dotted paths: `"id"` (or `"meta.id"`) for a path on both sides, or pairs
+  `{ productId: "id" }` (or `{ "order.customerId": "id" }`) of a path of the row and one of the
+  other row, several pairs for a composite key. Traversing through `null` or `undefined` yields
+  `null`;
+- two key selectors, `(row) => key` and `(other) => key`, when keys are computed;
 - one predicate `(row, other) => boolean`, for conditions other than equality.
 
-`joinMany`, `joinOne` and `joinOneUnsafe` take `{ select: (other) => value }` last, to put that
-value of each match under the alias instead of the whole row: `string[]` from `joinMany` where
-`.map((f) => f.quote)` followed it. `semiJoin` and `antiJoin` take the source bare, with no alias,
-and work on rows of any type. A
+`joinMany`, `joinOne` and `joinOneUnsafe` take `{ select }` last — a column name, dotted path or
+selector function `(other) => value` — to put that value of each match under the alias instead of
+the whole row: `string[]` from `joinMany` where `.map((f) => f.quote)` followed it. `semiJoin` and
+`antiJoin` take the source bare, with no alias, and work on rows of any type. A
 source is any iterable: an array, a `Set`, another query. Iterating a `Map` gives `[key, value]`
 tuples; `entries(map)` gives `{ key, value }` rows instead. For two collections where both sides'
 unmatched rows matter, read [diffs](diffs.md).
@@ -83,8 +84,8 @@ declare const products: readonly { id: number; name: string }[];
 declare const lines: readonly { productId: number; qty: number }[];
 
 const named = from(lines)
-  .joinOneUnsafe({ product: products }, { productId: "id" }, { select: (p) => p.name })
-  .select(({ product, qty }) => ({ name: product, qty }))
+  .joinOneUnsafe({ product: products }, { productId: "id" }, { select: "name" })
+  .select({ name: "product", qty: "qty" })
   .toArray();
 ```
 
@@ -104,17 +105,17 @@ const previous = from(edits)
   .joinOne(
     { previous: from(annotations).distinct("id") },
     { annotationId: "id" },
-    { select: (annotation) => annotation.text },
+    { select: "text" },
   )
-  .select((edit) => edit.previous)
+  .select("previous")
   .toArray();
 // ["first", null]
 ```
 
 ## Name every side of a multi-way join
 
-Start from a sources object so every side has an alias, and select the columns at the end. The
-keys are columns of the joined sides, so they take selectors:
+Start from a sources object so every side has an alias, join on dotted paths, and project the
+columns at the end:
 
 ```ts
 import { from } from "typesafeql";
@@ -124,21 +125,9 @@ declare const orders: readonly { id: number; customerId: number }[];
 declare const customers: readonly { id: number; name: string }[];
 
 const rows = from({ line: lines })
-  .join(
-    { order: orders },
-    ({ line }) => line.orderId,
-    (order) => order.id,
-  )
-  .join(
-    { customer: customers },
-    ({ order }) => order.customerId,
-    (customer) => customer.id,
-  )
-  .select(({ line, order, customer }) => ({
-    order: order.id,
-    customer: customer.name,
-    qty: line.qty,
-  }))
+  .join({ order: orders }, { "line.orderId": "id" })
+  .join({ customer: customers }, { "order.customerId": "id" })
+  .select({ order: "order.id", customer: "customer.name", qty: "line.qty" })
   .toArray();
 ```
 
@@ -166,8 +155,8 @@ const tags = [
 ];
 
 const tagged = from(cases)
-  .joinMany({ tags }, { runId: "runId", caseId: "caseId" }, { select: (t) => t.tag })
-  .select((c) => ({ label: c.label, runId: c.runId, tags: c.tags }));
+  .joinMany({ tags }, { runId: "runId", caseId: "caseId" }, { select: "tag" })
+  .select({ label: "label", runId: "runId", tags: "tags" });
 
 const nested = from(runs).joinMany({ cases: tagged }, { id: "runId" }).toArray();
 // [
