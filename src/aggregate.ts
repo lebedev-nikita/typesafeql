@@ -1,7 +1,15 @@
 import type { column } from "./brand.ts";
 import { KeyMap } from "./keys.ts";
 import { compare, comparator, type OrderKey, type Orderable } from "./order.ts";
-import { reader, type Path, type PathRow, type PathTo, type PathValue } from "./path.ts";
+import {
+  reader,
+  type Path,
+  type PathRow,
+  type PathTo,
+  type PathValue,
+  type RequiredPathRow,
+} from "./path.ts";
+import type { Merge } from "./types.ts";
 
 /**
  * How to fold rows into a value, the contract of every aggregate:
@@ -88,6 +96,8 @@ export function aggregate<In, State, Out>(
  * The number of rows (SQL `COUNT(*)`), or with a predicate the number of rows it accepts (SQL
  * `COUNT(*) FILTER (WHERE …)`). 0 over no rows.
  */
+export function count(): Aggregate<unknown, number>;
+export function count<Row = unknown>(predicate?: (row: Row) => unknown): Aggregate<Row, number>;
 export function count<Row = unknown>(predicate?: (row: Row) => unknown): Aggregate<Row, number> {
   return aggregate({
     init: () => 0,
@@ -327,12 +337,45 @@ export function some<Row>(predicate: (row: Row) => unknown): Aggregate<Row, bool
  */
 export function filter<Row, Out>(
   predicate: (row: Row) => unknown,
+  spec: Spec<NoInfer<Row>, Out>,
+): Aggregate<Row, Out>;
+/** Outside a spec, the row type comes from the wrapped spec. */
+export function filter<Row, Out>(
+  predicate: (row: Row) => unknown,
+  spec: Spec<Row, Out>,
+): Aggregate<Row, Out>;
+export function filter<Row, Out>(
+  predicate: (row: Row) => unknown,
   spec: Spec<Row, Out>,
 ): Aggregate<Row, Out> {
   const { init, step, done } = compile(spec);
   return aggregate({
     init,
     step: (state, row: Row) => (predicate(row) ? step(state, row) : state),
+    done,
+  });
+}
+
+/** Narrows `columns` of `Row` to exclude `null` and `undefined`, distributing over unions. */
+type NotNull<Row, K extends PropertyKey> = Row extends unknown
+  ? Merge<Row, { [P in K & keyof Row]-?: NonNullable<Row[P]> }>
+  : never;
+
+/**
+ * Feed an aggregate or a spec only the rows whose columns are all neither `null` nor `undefined`
+ * (SQL `FILTER (WHERE c IS NOT NULL)`), narrowing those columns' types for the wrapped spec.
+ * Other falsy values, `""`, `0` and `false`, stay.
+ */
+export function filterNotNull<Row, K extends keyof NoInfer<Row>, Out>(
+  columns: K | readonly K[],
+  spec: Spec<NoInfer<NotNull<Row, K>>, Out>,
+): Aggregate<Row, Out> {
+  const names = (Array.isArray(columns) ? columns : [columns]) as (keyof Row)[];
+  const { init, step, done } = compile(spec as unknown as Spec<Row, Out>);
+  return aggregate({
+    init,
+    step: (state, row: Row) =>
+      names.every((name) => row[name] != null) ? step(state, row) : state,
     done,
   });
 }
@@ -360,11 +403,16 @@ type Group<K> = { readonly key: K; state: unknown };
  */
 export function byKey<Row, K, Out>(
   key: (row: Row) => K,
+  spec: Spec<NoInfer<Row>, Out>,
+): Aggregate<Row, Map<K, Out>>;
+/** Outside a spec, the row type comes from the wrapped spec. */
+export function byKey<Row, K, Out>(
+  key: (row: Row) => K,
   spec: Spec<Row, Out>,
 ): Aggregate<Row, Map<K, Out>>;
 export function byKey<Row, const P extends Path<NoInfer<Row>>, Out>(
   key: P,
-  spec: Spec<Row, Out>,
+  spec: Spec<NoInfer<Row>, Out>,
 ): Aggregate<Row, Map<PathValue<NoInfer<Row>, P>, Out>>;
 export function byKey<Row, K, Out>(
   key: PropertyKey | ((row: Row) => K),
@@ -398,13 +446,25 @@ export function byKey<Row, K, Out>(
 export function recordUnsafe<Row, const D extends PropertyKey, Out>(
   domain: readonly D[],
   key: (row: Row) => NoInfer<D>,
+  spec: Spec<NoInfer<Row>, Out>,
+): Aggregate<Row, Record<D, Out>>;
+/** Outside a spec, the row type comes from the wrapped spec. */
+export function recordUnsafe<Row, const D extends PropertyKey, Out>(
+  domain: readonly D[],
+  key: (row: Row) => NoInfer<D>,
   spec: Spec<Row, Out>,
 ): Aggregate<Row, Record<D, Out>>;
 export function recordUnsafe<Row, const D extends PropertyKey, Out>(
   domain: readonly D[],
   key: PathTo<NoInfer<Row>, NoInfer<D>>,
-  spec: Spec<Row, Out>,
+  spec: Spec<NoInfer<Row>, Out>,
 ): Aggregate<Row, Record<D, Out>>;
+/** Outside a spec, a key path with a row-independent spec requires the path on the row. */
+export function recordUnsafe<const D extends PropertyKey, const P extends PropertyKey, Out>(
+  domain: readonly D[],
+  key: P,
+  spec: Spec<unknown, Out>,
+): Aggregate<RequiredPathRow<P, D>, Record<D, Out>>;
 export function recordUnsafe<Row, const D extends PropertyKey, Out>(
   domain: readonly D[],
   key: PropertyKey | ((row: Row) => NoInfer<D>),

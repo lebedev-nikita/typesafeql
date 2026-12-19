@@ -13,6 +13,7 @@ import {
   entries,
   every,
   filter,
+  filterNotNull,
   first,
   from,
   fullJoin,
@@ -146,16 +147,14 @@ type VerdictRow = {
 };
 expectType<VerdictRow[]>()(verdicts.toArray());
 
-const tally = recordUnsafe(VERDICTS, (row: VerdictRow) => row.verdict, count());
+const tally = recordUnsafe(VERDICTS, "verdict", count());
 const scores = verdicts.agg({
   total: tally,
-  byParameter: recordUnsafe(PARAMETERS, (row) => row.parameter, tally),
-  byFunction: byKey((row) => row.answer.function, tally),
+  byParameter: recordUnsafe(PARAMETERS, "parameter", tally),
+  byFunction: byKey("answer.function", tally),
   byValue: byKey((row) => known(row.answer, row.parameter), tally),
-  byPlace: byKey(
-    (row) => place(row.answer),
-    recordUnsafe(PARAMETERS, (row) => row.parameter, tally),
-  ),
+  byPlace: byKey((row) => place(row.answer), recordUnsafe(PARAMETERS, "parameter", tally)),
+  byReason: filterNotNull("read", byKey("read", tally)),
   mistakes: filter(
     (row) => row.verdict === "wrong",
     array((row) => ({ id: row.answer.id, read: row.read })),
@@ -168,6 +167,7 @@ expectType<{
   byFunction: Map<Theme, Counts>;
   byValue: Map<string, Counts>;
   byPlace: Map<string, Record<Parameter, Counts>>;
+  byReason: Map<string, Counts>;
   mistakes: { id: string; read: string | null }[];
 }>()(scores);
 

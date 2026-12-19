@@ -12,6 +12,7 @@ import {
   desc,
   every,
   filter,
+  filterNotNull,
   first,
   from,
   last,
@@ -295,6 +296,175 @@ describe("filter", () => {
   });
 });
 
+describe("filterNotNull", () => {
+  const ASPECTS = ["clarity", "tone"] as const;
+  type Aspect = (typeof ASPECTS)[number];
+  const DOMAINS = ["style", "logic"] as const;
+  type Domain = (typeof DOMAINS)[number];
+  type Note = {
+    domain: Domain;
+    aspect: Aspect | null;
+    tag?: string | null;
+    label: string | null | undefined;
+    score: number;
+    flag: boolean;
+  };
+  const notes: Note[] = [
+    { domain: "style", aspect: "clarity", tag: "ok", label: "", score: 2, flag: false },
+    { domain: "style", aspect: null, tag: "skip", label: null, score: 5, flag: true },
+    { domain: "logic", aspect: "tone", label: undefined, score: 0, flag: false },
+    { domain: "logic", aspect: "clarity", tag: null, label: "x", score: 3, flag: true },
+  ];
+
+  test("feeds an aggregate or a spec only rows whose columns are neither null nor undefined, narrowing them", () => {
+    const aspectCounts = recordUnsafe(ASPECTS, "aspect", count());
+
+    const result = from(notes).agg({
+      domainScores: recordUnsafe(DOMAINS, "domain", sum("score")),
+      aspectScores: filterNotNull("aspect", recordUnsafe(ASPECTS, "aspect", sum("score"))),
+      aspectCounts: filterNotNull("aspect", aspectCounts),
+      details: filterNotNull("aspect", {
+        aspects: array("aspect"),
+        upper: array((n) => n.aspect.toUpperCase()),
+        firstAspect: derive(first(), (n) => n?.aspect ?? null),
+      }),
+      both: filterNotNull(["aspect", "tag"], {
+        pairs: array((n) => `${n.aspect}:${n.tag}`),
+        tags: array("tag"),
+      }),
+      falsyKept: filterNotNull("label", {
+        n: count(),
+        labels: array("label"),
+        scores: array("score"),
+        flags: array("flag"),
+      }),
+      byDomain: byKey(
+        "domain",
+        filterNotNull("aspect", recordUnsafe(ASPECTS, "aspect", sum("score"))),
+      ),
+    });
+
+    expect(result).toEqual({
+      domainScores: { style: 7, logic: 3 },
+      aspectScores: { clarity: 5, tone: 0 },
+      aspectCounts: { clarity: 2, tone: 1 },
+      details: {
+        aspects: ["clarity", "tone", "clarity"],
+        upper: ["CLARITY", "TONE", "CLARITY"],
+        firstAspect: "clarity",
+      },
+      both: {
+        pairs: ["clarity:ok"],
+        tags: ["ok"],
+      },
+      falsyKept: {
+        n: 2,
+        labels: ["", "x"],
+        scores: [2, 3],
+        flags: [false, true],
+      },
+      byDomain: new Map<Domain, Record<Aspect, number>>([
+        ["style", { clarity: 2, tone: 0 }],
+        ["logic", { clarity: 3, tone: 0 }],
+      ]),
+    });
+    expectTypeOf(result).toEqualTypeOf<{
+      domainScores: Record<Domain, number>;
+      aspectScores: Record<Aspect, number>;
+      aspectCounts: Record<Aspect, number>;
+      details: {
+        aspects: Aspect[];
+        upper: string[];
+        firstAspect: Aspect | null;
+      };
+      both: {
+        pairs: string[];
+        tags: string[];
+      };
+      falsyKept: {
+        n: number;
+        labels: string[];
+        scores: number[];
+        flags: boolean[];
+      };
+      byDomain: Map<Domain, Record<Aspect, number>>;
+    }>();
+
+    expect(
+      from<Note>([]).agg(filterNotNull("aspect", recordUnsafe(ASPECTS, "aspect", count()))),
+    ).toEqual({
+      clarity: 0,
+      tone: 0,
+    });
+    expect(from<Note>([]).agg(filterNotNull("aspect", array("aspect")))).toEqual([]);
+  });
+
+  test("works on joined pipelines, groupBy().agg, window, and distributes over unions", () => {
+    const joined = from([{ id: 1, aspect: "clarity" as Aspect | null }])
+      .join({ extra: [{ id: 1, score: 10 }] }, "id")
+      .agg({
+        all: sum("extra.score"),
+        byAspect: filterNotNull("aspect", recordUnsafe(ASPECTS, "aspect", sum("extra.score"))),
+      });
+    expect(joined).toEqual({ all: 10, byAspect: { clarity: 10, tone: 0 } });
+    expectTypeOf(joined).toEqualTypeOf<{ all: number; byAspect: Record<Aspect, number> }>();
+
+    const grouped = from(notes)
+      .groupBy("domain")
+      .agg({ byAspect: filterNotNull("aspect", recordUnsafe(ASPECTS, "aspect", sum("score"))) })
+      .toArray();
+    expect(grouped).toEqual([
+      { domain: "style", byAspect: { clarity: 2, tone: 0 } },
+      { domain: "logic", byAspect: { clarity: 3, tone: 0 } },
+    ]);
+    expectTypeOf(grouped).toEqualTypeOf<{ domain: Domain; byAspect: Record<Aspect, number> }[]>();
+
+    const windowed = from(notes)
+      .window(
+        { partitionBy: "domain" },
+        { byAspect: filterNotNull("aspect", recordUnsafe(ASPECTS, "aspect", sum("score"))) },
+      )
+      .toArray();
+    expect(windowed[0]?.byAspect).toEqual({ clarity: 2, tone: 0 });
+    expectTypeOf(windowed[0]!.byAspect).toEqualTypeOf<Record<Aspect, number>>();
+
+    type UnionRow =
+      | { kind: "a"; aspect: Aspect | null; a: number }
+      | { kind: "b"; aspect: Aspect | null; b: string };
+    const unionRows: UnionRow[] = [
+      { kind: "a", aspect: "clarity", a: 1 },
+      { kind: "b", aspect: null, b: "skip" },
+      { kind: "b", aspect: "tone", b: "ok" },
+    ];
+    const unionResult = from(unionRows).agg({
+      byAspect: filterNotNull("aspect", recordUnsafe(ASPECTS, "aspect", count())),
+      values: filterNotNull(
+        "aspect",
+        array((r) => (r.kind === "a" ? r.a : r.b)),
+      ),
+    });
+    expect(unionResult).toEqual({ byAspect: { clarity: 1, tone: 1 }, values: [1, "ok"] });
+    expectTypeOf(unionResult).toEqualTypeOf<{
+      byAspect: Record<Aspect, number>;
+      values: (number | string)[];
+    }>();
+  });
+
+  test("rejects unknown columns and unknown fields inside the wrapped spec", () => {
+    // @ts-expect-error no such column
+    from(notes).agg(filterNotNull("missing", count()));
+    // @ts-expect-error no such column in array
+    from(notes).agg(filterNotNull(["aspect", "missing"], count()));
+    from(notes).agg(
+      filterNotNull(
+        "aspect",
+        // @ts-expect-error no such column in wrapped spec
+        array((n) => n.missing),
+      ),
+    );
+  });
+});
+
 describe("derive", () => {
   test("computes a value from the result of an aggregate or a spec", () => {
     const result = from(sales).agg({
@@ -501,6 +671,208 @@ describe("aggregates by column or dotted path", () => {
       // @ts-expect-error month is not in the status domain
       from(orders).agg(recordUnsafe(["paid", "refunded"], "month", count())),
     ).toThrow(RangeError);
+  });
+
+  test("preserves the outer row type when reusable aggregates are passed into combinators", () => {
+    const statusCounts: Aggregate<
+      { status: "paid" | "refunded" },
+      Record<"paid" | "refunded", number>
+    > = recordUnsafe(["paid", "refunded"], (o) => o.status, count());
+    const rev = sum("total");
+
+    const summary = from(orders).agg({
+      byCountryCounts: byKey("customer.country", statusCounts),
+      byCountryLambdaCounts: byKey((o) => o.customer?.country ?? null, statusCounts),
+      byStatusCounts: recordUnsafe(["paid", "refunded"], "status", statusCounts),
+      byStatusLambdaCounts: recordUnsafe(["paid", "refunded"], (o) => o.status, statusCounts),
+      januaryCounts: filter((o) => o.month === "2026-01", statusCounts),
+      byCountryRev: byKey("customer.country", rev),
+      byStatusRev: recordUnsafe(["paid", "refunded"], "status", rev),
+      januaryRev: filter((o) => o.month === "2026-01", rev),
+      byMonthStatusRev: byKey("month", recordUnsafe(["paid", "refunded"], "status", rev)),
+      countriesWithRev: derive(byKey("customer.country", rev), (m) => m.size),
+    });
+
+    expect(summary).toEqual({
+      byCountryCounts: new Map<string | null, Record<"paid" | "refunded", number>>([
+        ["UK", { paid: 1, refunded: 0 }],
+        ["FI", { paid: 0, refunded: 1 }],
+        [null, { paid: 1, refunded: 0 }],
+      ]),
+      byCountryLambdaCounts: new Map<string | null, Record<"paid" | "refunded", number>>([
+        ["UK", { paid: 1, refunded: 0 }],
+        ["FI", { paid: 0, refunded: 1 }],
+        [null, { paid: 1, refunded: 0 }],
+      ]),
+      byStatusCounts: {
+        paid: { paid: 2, refunded: 0 },
+        refunded: { paid: 0, refunded: 1 },
+      },
+      byStatusLambdaCounts: {
+        paid: { paid: 2, refunded: 0 },
+        refunded: { paid: 0, refunded: 1 },
+      },
+      januaryCounts: { paid: 1, refunded: 1 },
+      byCountryRev: new Map<string | null, number>([
+        ["UK", 100],
+        ["FI", 20],
+        [null, 0],
+      ]),
+      byStatusRev: { paid: 100, refunded: 20 },
+      januaryRev: 120,
+      byMonthStatusRev: new Map([
+        ["2026-01", { paid: 100, refunded: 20 }],
+        ["2026-02", { paid: 0, refunded: 0 }],
+      ]),
+      countriesWithRev: 3,
+    });
+    expectTypeOf(summary).toEqualTypeOf<{
+      byCountryCounts: Map<string | null, Record<"paid" | "refunded", number>>;
+      byCountryLambdaCounts: Map<string | null, Record<"paid" | "refunded", number>>;
+      byStatusCounts: Record<"paid" | "refunded", Record<"paid" | "refunded", number>>;
+      byStatusLambdaCounts: Record<"paid" | "refunded", Record<"paid" | "refunded", number>>;
+      januaryCounts: Record<"paid" | "refunded", number>;
+      byCountryRev: Map<string | null, number>;
+      byStatusRev: Record<"paid" | "refunded", number>;
+      januaryRev: number;
+      byMonthStatusRev: Map<string, Record<"paid" | "refunded", number>>;
+      countriesWithRev: number;
+    }>();
+
+    const grouped = from(orders)
+      .groupBy("month")
+      .agg({
+        byCountry: byKey("customer.country", statusCounts),
+        byStatusRev: recordUnsafe(["paid", "refunded"], "status", rev),
+        paidRev: filter((o) => o.status === "paid", rev),
+      })
+      .toArray();
+    expect(grouped).toEqual([
+      {
+        month: "2026-01",
+        byCountry: new Map([
+          ["UK", { paid: 1, refunded: 0 }],
+          ["FI", { paid: 0, refunded: 1 }],
+        ]),
+        byStatusRev: { paid: 100, refunded: 20 },
+        paidRev: 100,
+      },
+      {
+        month: "2026-02",
+        byCountry: new Map([[null, { paid: 1, refunded: 0 }]]),
+        byStatusRev: { paid: 0, refunded: 0 },
+        paidRev: 0,
+      },
+    ]);
+    expectTypeOf(grouped).toEqualTypeOf<
+      {
+        month: string;
+        byCountry: Map<string | null, Record<"paid" | "refunded", number>>;
+        byStatusRev: Record<"paid" | "refunded", number>;
+        paidRev: number;
+      }[]
+    >();
+
+    const windowed = from(orders)
+      .window(
+        { partitionBy: "month" },
+        {
+          byCountry: byKey("customer.country", statusCounts),
+          paidRev: filter((o) => o.status === "paid", rev),
+        },
+      )
+      .toArray();
+    expect(windowed[0]?.paidRev).toBe(100);
+    expectTypeOf(windowed[0]!.byCountry).toEqualTypeOf<
+      Map<string | null, Record<"paid" | "refunded", number>>
+    >();
+    expectTypeOf(windowed[0]!.paidRev).toEqualTypeOf<number>();
+
+    const standaloneFiltered = filter((o) => o.status === "paid", statusCounts);
+    const standaloneByKey = byKey((o) => o.status, statusCounts);
+    const standaloneRecord = recordUnsafe(["paid", "refunded"], (o) => o.status, statusCounts);
+    expectTypeOf(standaloneFiltered).toEqualTypeOf<
+      Aggregate<{ status: "paid" | "refunded" }, Record<"paid" | "refunded", number>>
+    >();
+    expectTypeOf(standaloneByKey).toEqualTypeOf<
+      Aggregate<
+        { status: "paid" | "refunded" },
+        Map<"paid" | "refunded", Record<"paid" | "refunded", number>>
+      >
+    >();
+    expectTypeOf(standaloneRecord).toEqualTypeOf<
+      Aggregate<
+        { status: "paid" | "refunded" },
+        Record<"paid" | "refunded", Record<"paid" | "refunded", number>>
+      >
+    >();
+
+    const incompatible = sum((row: { missing: number }) => row.missing);
+    // @ts-expect-error incompatible reusable aggregate in byKey
+    from(orders).agg(byKey("customer.country", incompatible));
+    // @ts-expect-error incompatible reusable aggregate in recordUnsafe
+    from(orders).agg(recordUnsafe(["paid", "refunded"], "status", incompatible));
+    // @ts-expect-error incompatible reusable aggregate in filter
+    from(orders).agg(filter((o) => o.month === "2026-01", incompatible));
+    // @ts-expect-error invalid path in byKey with reusable aggregate
+    from(orders).agg(byKey("customer.missing", rev));
+  });
+
+  test("standalone recordUnsafe with a path requires the path and keeps inner specs sound", () => {
+    const STATUSES = ["paid", "refunded"] as const;
+    type Status = (typeof STATUSES)[number];
+
+    const byStatus = recordUnsafe(["paid", "refunded"], "status", count());
+    const byStatusConst = recordUnsafe(STATUSES, "status", count());
+    const byNestedStatus = recordUnsafe(STATUSES, "nested.status", count());
+    const byStatusObj = recordUnsafe(STATUSES, "status", { n: count() });
+
+    expectTypeOf(byStatus).toEqualTypeOf<
+      Aggregate<{ readonly status: Status }, Record<Status, number>>
+    >();
+    expectTypeOf(byStatusConst).toEqualTypeOf<
+      Aggregate<{ readonly status: Status }, Record<Status, number>>
+    >();
+    expectTypeOf(byNestedStatus).toEqualTypeOf<
+      Aggregate<{ readonly nested: { readonly status: Status } }, Record<Status, number>>
+    >();
+    expectTypeOf(byStatusObj).toEqualTypeOf<
+      Aggregate<{ readonly status: Status }, Record<Status, { n: number }>>
+    >();
+
+    const summary = from(orders).agg({
+      total: byStatus,
+      byMonth: byKey("month", byStatusConst),
+      january: filter((o) => o.month === "2026-01", byStatus),
+      counts: byStatusObj,
+    });
+    expect(summary).toEqual({
+      total: { paid: 2, refunded: 1 },
+      byMonth: new Map([
+        ["2026-01", { paid: 1, refunded: 1 }],
+        ["2026-02", { paid: 1, refunded: 0 }],
+      ]),
+      january: { paid: 1, refunded: 1 },
+      counts: { paid: { n: 2 }, refunded: { n: 1 } },
+    });
+    expect(
+      from([
+        { nested: { status: "paid" as Status } },
+        { nested: { status: "refunded" as Status } },
+      ]).agg(byNestedStatus),
+    ).toEqual({ paid: 1, refunded: 1 });
+
+    const optionalRows: { status?: Status }[] = [];
+    const nullableRows: { status: Status | null }[] = [];
+    const nullableNestedRows: { nested: { status: Status } | null }[] = [];
+    // @ts-expect-error optional key cannot satisfy required path
+    from(optionalRows).agg(byStatus);
+    // @ts-expect-error nullable key cannot satisfy required path
+    from(nullableRows).agg(byStatus);
+    // @ts-expect-error nullable intermediate cannot satisfy required nested path
+    from(nullableNestedRows).agg(byNestedStatus);
+    // @ts-expect-error typo in inner aggregate path must stay rejected
+    from(orders).agg(recordUnsafe(["paid", "refunded"], "status", sum("missing")));
   });
 });
 
