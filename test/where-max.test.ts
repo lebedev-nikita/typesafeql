@@ -101,6 +101,23 @@ describe("whereMax and whereMin", () => {
     expect(ids(query)).toEqual([3, 5]);
   });
 
+  test("accepts dotted paths for both the value and per", () => {
+    const rows: { id: number; item: { score: number } | null; team: { name: string } | null }[] = [
+      { id: 1, item: { score: 3 }, team: { name: "a" } },
+      { id: 2, item: { score: 7 }, team: { name: "a" } },
+      { id: 3, item: null, team: { name: "a" } },
+      { id: 4, item: { score: 5 }, team: null },
+      { id: 5, item: { score: 2 }, team: null },
+    ];
+
+    expect(ids(from(rows).whereMax("item.score", { per: "team.name" }))).toEqual([2, 4]);
+    expect(ids(from(rows).whereMin("item.score", { per: ["team.name"] }))).toEqual([1, 5]);
+    // @ts-expect-error no such nested path
+    from(rows).whereMax("item.missing");
+    // @ts-expect-error no such nested path in per
+    from(rows).whereMax("item.score", { per: "team.missing" });
+  });
+
   test("a column the rows lack, or one that is not orderable, is a type error", () => {
     // @ts-expect-error the rows have no column "points"
     from(pairs).whereMax("points");

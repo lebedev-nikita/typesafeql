@@ -8,10 +8,10 @@ later windows and `where`s see them.
 `over` has three optional fields, and may be left out, `window(columns)`, for one partition in
 input order:
 
-- `partitionBy: (row) => key`: rows with structurally equal keys form a partition; return an array
-  for several columns. Absent: all rows form one partition.
-- `orderBy`: `asc(key)`, `desc(key)` or an array of them, the key a column name or a selector, as
-  in `query.orderBy`; ties keep input order.
+- `partitionBy`: a column or dotted path, an array of paths, or a function `(row) => key`; rows
+  with structurally equal keys form a partition. Absent: all rows form one partition.
+- `orderBy`: `asc(key)`, `desc(key)` or an array of them, the key a column name, dotted path or
+  selector, as in `query.orderBy`; ties keep input order.
 - `frame: [from, to]`: the rows the aggregates fold, as row offsets from the current row, `-Infinity`
   or `Infinity` for an open end. `[-2, 0]` is the two rows before and the current one.
 
@@ -68,7 +68,7 @@ For the top N with N above 1, filter on a window: `rank` keeps every row tied fo
 
 ```ts
 const topTwo = from(sales)
-  .window({ partitionBy: (s) => [s.region, s.month], orderBy: desc("amount") }, { place: rank() })
+  .window({ partitionBy: ["region", "month"], orderBy: desc("amount") }, { place: rank() })
   .where((s) => s.place <= 2)
   .select((s) => [s.region, s.month, s.rep])
   .toArray();
@@ -88,8 +88,8 @@ const daily = [
 ];
 
 const trend = from(daily)
-  .window({ orderBy: asc("day") }, { total: sum((d) => d.visits), previous: lag((d) => d.visits) })
-  .window({ orderBy: asc("day"), frame: [-1, 0] }, { moving: avg((d) => d.visits) })
+  .window({ orderBy: asc("day") }, { total: sum("visits"), previous: lag("visits") })
+  .window({ orderBy: asc("day"), frame: [-1, 0] }, { moving: avg("visits") })
   .select((d) => ({ ...d, change: d.previous === null ? null : d.visits - d.previous }))
   .toArray();
 // total:    10, 24, 33, 48
@@ -112,7 +112,7 @@ const lines = [
 ];
 
 const shares = from(lines)
-  .window({ partitionBy: (l) => l.order }, { orderTotal: sum((l) => l.amount) })
+  .window({ partitionBy: "order" }, { orderTotal: sum("amount") })
   .select((l) => ({ ...l, share: l.amount / l.orderTotal }))
   .toArray();
 // share: 0.75, 0.25, 1
@@ -132,10 +132,7 @@ declare const headings: readonly { documentId: string; title: string; start: num
 declare const lengths: ReadonlyMap<string, number>;
 
 const sections = from(headings)
-  .window(
-    { partitionBy: (h) => h.documentId, orderBy: asc("start") },
-    { next: lead((h) => h.start) },
-  )
+  .window({ partitionBy: "documentId", orderBy: asc("start") }, { next: lead("start") })
   .select(({ next, ...heading }) => ({
     ...heading,
     end: next ?? lengths.get(heading.documentId) ?? 0,
@@ -162,7 +159,7 @@ const questions = [
 ];
 
 const carried = from(questions)
-  .window({ frame: [-Infinity, 0] }, { instruction: lastValue((q) => q.instruction) })
+  .window({ frame: [-Infinity, 0] }, { instruction: lastValue("instruction") })
   .toArray();
 // instructions: "picture", "picture", ""
 ```
@@ -188,8 +185,8 @@ const isHeading = (node: (typeof nodes)[number]) => node.kind === "heading";
 const segments = from(nodes)
   .window({ frame: [-Infinity, 0] }, { segment: count(isHeading) })
   .groupBy("segment")
-  .agg({ heading: filter(isHeading, first()), values: array((n) => n.value) })
-  .select((s) => ({ heading: s.heading?.value ?? null, values: s.values }))
+  .agg({ heading: filter(isHeading, first()), values: array("value") })
+  .select({ heading: "heading.value", values: "values" })
   .toArray();
 // [{ heading: null, values: ["preface"] }, { heading: "One", values: ["One", "a"] }, { heading: "Two", values: ["Two", "b"] }]
 ```

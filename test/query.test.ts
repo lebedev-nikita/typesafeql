@@ -104,6 +104,67 @@ describe("select", () => {
     expect(rows).toEqual([{ sum: 2, b: "x" }]);
     expectTypeOf(rows).toEqualTypeOf<{ sum: number; b: string }[]>();
   });
+
+  test("reads a column or dotted path, returning null when a nested object is absent", () => {
+    const rows: {
+      id: number;
+      customer: { country: string; meta?: { tier: string } | null } | null;
+    }[] = [
+      { id: 1, customer: { country: "UK", meta: { tier: "vip" } } },
+      { id: 2, customer: { country: "FI", meta: null } },
+      { id: 3, customer: null },
+    ];
+
+    const ids = from(rows).select("id").toArray();
+    const countries = from(rows).select("customer.country").toArray();
+    const tiers = from(rows).select("customer.meta.tier").toArray();
+
+    expect(ids).toEqual([1, 2, 3]);
+    expect(countries).toEqual(["UK", "FI", null]);
+    expect(tiers).toEqual(["vip", null, null]);
+    expectTypeOf(ids).toEqualTypeOf<number[]>();
+    expectTypeOf(countries).toEqualTypeOf<(string | null)[]>();
+    expectTypeOf(tiers).toEqualTypeOf<(string | null)[]>();
+  });
+
+  test("projects an object of columns from paths", () => {
+    const rows: { id: number; customer: { country: string } | null }[] = [
+      { id: 1, customer: { country: "UK" } },
+      { id: 2, customer: null },
+    ];
+
+    const projected = from(rows).select({ id: "id", country: "customer.country" }).toArray();
+
+    expect(projected).toEqual([
+      { id: 1, country: "UK" },
+      { id: 2, country: null },
+    ]);
+    expectTypeOf(projected).toEqualTypeOf<{ id: number; country: string | null }[]>();
+  });
+
+  test("prefers a literal dotted column over path traversal", () => {
+    const rows = [{ "a.b": 1, a: { b: 2 } }];
+
+    const values = from(rows).select("a.b").toArray();
+
+    expect(values).toEqual([1]);
+    expectTypeOf(values).toEqualTypeOf<number[]>();
+  });
+
+  test("rejects unknown columns or paths, and rejects traversing into arrays or Dates", () => {
+    const rows = [{ id: 1, at: new Date(), tags: ["a"], customer: { name: "Ada" } }];
+
+    // @ts-expect-error no such column
+    from(rows).select("missing");
+    // @ts-expect-error no such nested property
+    from(rows).select("customer.missing");
+    // @ts-expect-error cannot traverse into a Date
+    from(rows).select("at.getTime");
+    // @ts-expect-error cannot traverse into an array
+    from(rows).select("tags.length");
+    // @ts-expect-error no such nested property in projection
+    from(rows).select({ bad: "customer.missing" });
+  });
 });
 
 /** An endless re-iterable source of 0, 1, 2, … that records how many elements were pulled. */
@@ -240,6 +301,33 @@ describe("toMap", () => {
     ]);
     expectTypeOf(map).toEqualTypeOf<Map<string, number>>();
   });
+  test("accepts column names and dotted paths for key and value", () => {
+    const orders: { id: number; customer: { code: string } | null }[] = [
+      { id: 1, customer: { code: "uk" } },
+      { id: 2, customer: null },
+    ];
+
+    const byId = from(orders).toMap("id");
+    const codeById = from(orders).toMap("id", "customer.code");
+    const idByCode = from(orders).toMap("customer.code", (row) => row.id);
+
+    expect(byId.get(1)).toBe(orders[0]);
+    expect([...codeById]).toEqual([
+      [1, "uk"],
+      [2, null],
+    ]);
+    expect([...idByCode]).toEqual([
+      ["uk", 1],
+      [null, 2],
+    ]);
+    expectTypeOf(byId).toEqualTypeOf<
+      Map<number, { id: number; customer: { code: string } | null }>
+    >();
+    expectTypeOf(codeById).toEqualTypeOf<Map<number, string | null>>();
+    expectTypeOf(idByCode).toEqualTypeOf<Map<string | null, number>>();
+    // @ts-expect-error no such path
+    from(orders).toMap("customer.missing");
+  });
 });
 
 describe("toRecord", () => {
@@ -271,6 +359,24 @@ describe("toRecord", () => {
 
     expect(record).toEqual({ a: 1 });
     expectTypeOf(record).toEqualTypeOf<{ a?: number; b?: number }>();
+  });
+
+  test("accepts column names and dotted paths for key and value, rejecting non-PropertyKey keys", () => {
+    const orders: { status: "paid" | "refunded"; customer: { id: number; name: string } }[] = [
+      { status: "paid", customer: { id: 1, name: "Ada" } },
+    ];
+
+    const byStatus = from(orders).toRecord("status", "customer.name");
+    const byCustomer = from(orders).toRecord("customer.id");
+
+    expect(byStatus).toEqual({ paid: "Ada" });
+    expect(byCustomer).toEqual({ 1: orders[0] });
+    expectTypeOf(byStatus).toEqualTypeOf<{ paid?: string; refunded?: string }>();
+    expectTypeOf(byCustomer).toEqualTypeOf<
+      Record<number, { status: "paid" | "refunded"; customer: { id: number; name: string } }>
+    >();
+    // @ts-expect-error an object path is not a PropertyKey
+    from(orders).toRecord("customer");
   });
 
   test("a key named __proto__ is an ordinary key", () => {

@@ -43,6 +43,28 @@ describe("toIndex", () => {
     expect(index.size).toBe(2);
   });
 
+  test("accepts column names and dotted paths for the key and value", () => {
+    const orders: { id: number; customer: { code: string } | null; total: number }[] = [
+      { id: 1, customer: { code: "uk" }, total: 10 },
+      { id: 2, customer: null, total: 20 },
+    ];
+
+    const byCode = from(orders).toIndex("customer.code", "total");
+    const whole = from(orders).toIndex("id");
+
+    expect(byCode.get("uk")).toBe(10);
+    expect(byCode.get(null)).toBe(20);
+    expect(whole.get(1)).toBe(orders[0]);
+    expectTypeOf(byCode.get("uk")).toEqualTypeOf<number | null>();
+    expectTypeOf(whole.get(1)).toEqualTypeOf<{
+      id: number;
+      customer: { code: string } | null;
+      total: number;
+    } | null>();
+    // @ts-expect-error no such nested path
+    from(orders).toIndex("customer.missing");
+  });
+
   test("a key of another type is a type error", () => {
     const index = from(marks).toIndex((m) => [m.place, m.field]);
 

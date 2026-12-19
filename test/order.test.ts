@@ -135,6 +135,23 @@ describe("orderBy", () => {
     from([{ at: { x: 1 } }]).orderBy(asc("at"));
   });
 
+  test("sorts by dotted paths, sorting rows with absent intermediates last in both directions", () => {
+    const rows: { id: number; customer: { tier: number; meta: { tag: string } } | null }[] = [
+      { id: 1, customer: { tier: 2, meta: { tag: "b" } } },
+      { id: 2, customer: null },
+      { id: 3, customer: { tier: 1, meta: { tag: "a" } } },
+    ];
+    const byTier = desc("customer.tier");
+
+    expect(from(rows).orderBy(asc("customer.tier")).select("id").toArray()).toEqual([3, 1, 2]);
+    expect(from(rows).orderBy(byTier).select("id").toArray()).toEqual([1, 3, 2]);
+    expect(from(rows).agg(first(desc("customer.tier")))?.id).toBe(1);
+    // @ts-expect-error no such nested property
+    from(rows).orderBy(asc("customer.missing"));
+    // @ts-expect-error nested object is not orderable
+    from(rows).orderBy(desc("customer.meta"));
+  });
+
   test("a bare column name needs its direction: a type error, and a TypeError when run", () => {
     // @ts-expect-error write asc("n") or desc("n")
     expect(() => from([{ n: 1 }]).orderBy("n")).toThrow(

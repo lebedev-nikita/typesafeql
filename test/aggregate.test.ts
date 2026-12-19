@@ -389,6 +389,121 @@ describe("recordUnsafe", () => {
   });
 });
 
+describe("aggregates by column or dotted path", () => {
+  type Order = {
+    month: string;
+    status: "paid" | "refunded";
+    total: number | null;
+    customer: { country: string; tier: number; note?: string | null } | null;
+  };
+  const orders: Order[] = [
+    {
+      month: "2026-01",
+      status: "paid",
+      total: 100,
+      customer: { country: "UK", tier: 2, note: "vip" },
+    },
+    {
+      month: "2026-01",
+      status: "refunded",
+      total: 20,
+      customer: { country: "FI", tier: 1, note: null },
+    },
+    { month: "2026-02", status: "paid", total: null, customer: null },
+  ];
+
+  test("fold column names and dotted paths, treating absent intermediates as null", () => {
+    const summary = from(orders).agg({
+      total: sum("total"),
+      avgTier: avg("customer.tier"),
+      minTier: min("customer.tier"),
+      maxCountry: max("customer.country"),
+      lastNote: lastValue("customer.note"),
+      countries: array("customer.country"),
+      notes: concat("customer.note", ", "),
+      paidTotal: filter((o) => o.status === "paid", sum("total")),
+      doubled: derive(sum("total"), (n) => n * 2),
+      byCountry: byKey("customer.country", sum("total")),
+      byStatus: recordUnsafe(["paid", "refunded"], "status", sum("total")),
+    });
+
+    expect(summary).toEqual({
+      total: 120,
+      avgTier: 1.5,
+      minTier: 1,
+      maxCountry: "UK",
+      lastNote: "vip",
+      countries: ["UK", "FI", null],
+      notes: "vip",
+      paidTotal: 100,
+      doubled: 240,
+      byCountry: new Map<string | null, number>([
+        ["UK", 100],
+        ["FI", 20],
+        [null, 0],
+      ]),
+      byStatus: { paid: 100, refunded: 20 },
+    });
+    expectTypeOf(summary).toEqualTypeOf<{
+      total: number;
+      avgTier: number | null;
+      minTier: number | null;
+      maxCountry: string | null;
+      lastNote: string | null;
+      countries: (string | null)[];
+      notes: string;
+      paidTotal: number;
+      doubled: number;
+      byCountry: Map<string | null, number>;
+      byStatus: Record<"paid" | "refunded", number>;
+    }>();
+  });
+
+  test("work inside groupBy().agg and as standalone reusable aggregates", () => {
+    const rev = sum("total");
+    const avgTier = avg("customer.tier");
+    const notes = concat("customer.note", "/");
+
+    const rows = from(orders)
+      .groupBy("month")
+      .agg({ rev, avgTier, notes, maxTier: max("customer.tier") })
+      .toArray();
+
+    expect(rows).toEqual([
+      { month: "2026-01", rev: 120, avgTier: 1.5, notes: "vip", maxTier: 2 },
+      { month: "2026-02", rev: 0, avgTier: null, notes: "", maxTier: null },
+    ]);
+    expectTypeOf(rows).toEqualTypeOf<
+      {
+        month: string;
+        rev: number;
+        avgTier: number | null;
+        notes: string;
+        maxTier: number | null;
+      }[]
+    >();
+  });
+
+  test("reject unknown paths and paths of incompatible value types", () => {
+    // @ts-expect-error no such column
+    from(orders).agg(sum("missing"));
+    // @ts-expect-error no such nested property
+    from(orders).agg(sum("customer.missing"));
+    // @ts-expect-error string column is not a number
+    from(orders).agg(sum("month"));
+    // @ts-expect-error nested string is not a number
+    from(orders).agg(avg("customer.country"));
+    // @ts-expect-error object is not orderable
+    from(orders).agg(min("customer"));
+    // @ts-expect-error number is not a string
+    from(orders).agg(concat("customer.tier"));
+    expect(() =>
+      // @ts-expect-error month is not in the status domain
+      from(orders).agg(recordUnsafe(["paid", "refunded"], "month", count())),
+    ).toThrow(RangeError);
+  });
+});
+
 describe("aggregate", () => {
   /** A custom aggregate: the product of the values. */
   const product = <Row>(value: (row: Row) => number) =>

@@ -48,6 +48,22 @@ describe("distinct", () => {
     expect(rows).toEqual(["b", "c", "a"]);
   });
 
+  test("by dotted paths keeps the first row of each nested key, treating absent intermediates as null", () => {
+    const orders: { id: number; customer: { country: string } | null; month: string }[] = [
+      { id: 1, customer: { country: "UK" }, month: "2026-01" },
+      { id: 2, customer: { country: "UK" }, month: "2026-02" },
+      { id: 3, customer: null, month: "2026-01" },
+      { id: 4, customer: null, month: "2026-01" },
+    ];
+
+    expect(from(orders).distinct("customer.country").select("id").toArray()).toEqual([1, 3]);
+    expect(from(orders).distinct("customer.country", "month").select("id").toArray()).toEqual([
+      1, 2, 3,
+    ]);
+    // @ts-expect-error no such nested property
+    from(orders).distinct("customer.missing");
+  });
+
   test("by a column that is not one is a compile error", () => {
     // @ts-expect-error not a column of the rows
     from(blocks).distinct("missing");
