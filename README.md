@@ -367,17 +367,33 @@ function; predicates (`count`, `every`, `some`, `filter`) are functions. `sum`, 
 and `concat` skip `null` and `undefined` values, and `count` takes an optional predicate. `first`
 and `last` give the first and last row; given sort keys, as `orderBy` takes them, they give the
 first and last row in that order, the row of the least or greatest value. `concat(value, separator)`
-joins strings, as SQL's `STRING_AGG`. Three functions wrap an aggregate, or a whole object of them:
+joins strings, as SQL's `STRING_AGG`. Four functions wrap an aggregate, or a whole object of them:
 
 - `filter(predicate, spec)` feeds it only the rows the predicate accepts, as SQL's
   `FILTER (WHERE …)`;
+- `filterNotNull(columns, spec)` feeds it only the rows whose columns are all neither `null` nor
+  `undefined` (`FILTER (WHERE c IS NOT NULL)`), narrowing those columns' types for the wrapped
+  spec;
 - `derive(spec, compute)` computes a value from its result, as `SUM(x) / COUNT(*)`;
 - `byKey(key, spec)` and `recordUnsafe(domain, key, spec)` group again inside the group: `byKey` gives a
   `Map` in order of first appearance, `recordUnsafe` a plain object with every key of a fixed domain,
-  empty groups included; a key outside the domain throws.
+  empty groups included; a key outside the domain throws. A standalone
+  `recordUnsafe(domain, path, count())` (or any spec that needs no row columns) requires that path
+  on the row and composes directly inside `byKey`, `recordUnsafe` and `filter` without losing the
+  surrounding query's row type.
 
 ```ts
-import { avg, byKey, count, derive, filter, from, recordUnsafe, sum } from "typesafeql";
+import {
+  avg,
+  byKey,
+  count,
+  derive,
+  filter,
+  filterNotNull,
+  from,
+  recordUnsafe,
+  sum,
+} from "typesafeql";
 
 const perCustomer = from(orders)
   .groupBy("customerId")
@@ -399,20 +415,38 @@ console.log(perCustomer);
 //   { customerId: 3, orders: 1, refunds: 0, revenue: 50, average: 50, paidShare: 1 },
 // ]
 
+const byStatus = recordUnsafe(["paid", "refunded"], "status", count());
 const summary = from(orders).agg({
   revenue: sum("total"),
-  byStatus: recordUnsafe(["paid", "refunded"], "status", count()),
-  byMonth: byKey("month", recordUnsafe(["paid", "refunded"], "status", sum("total"))),
+  byStatus,
+  byMonth: byKey("month", byStatus),
+  paidByMonth: byKey("month", recordUnsafe(["paid", "refunded"], "status", sum("total"))),
 });
 console.log(summary);
 // {
 //   revenue: 375,
 //   byStatus: { paid: 5, refunded: 1 },
 //   byMonth: new Map([
+//     ["2026-01", { paid: 2, refunded: 0 }],
+//     ["2026-02", { paid: 3, refunded: 1 }],
+//   ]),
+//   paidByMonth: new Map([
 //     ["2026-01", { paid: 200, refunded: 0 }],
 //     ["2026-02", { paid: 145, refunded: 30 }],
 //   ]),
 // }
+
+const tagged = [
+  { tag: "vip" as "vip" | "new" | null, total: 100 },
+  { tag: null, total: 50 },
+  { tag: "new" as "vip" | "new" | null, total: 25 },
+];
+const byTag = from(tagged).agg({
+  total: sum("total"),
+  tagged: filterNotNull("tag", recordUnsafe(["vip", "new"], "tag", sum("total"))),
+});
+console.log(byTag);
+// { total: 175, tagged: { vip: 100, new: 25 } }
 ```
 
 ```ts
@@ -647,7 +681,7 @@ too, as `plugins: { typesafeql }` with its default export.
 | `prefer-group-by` | a `Map` or an object whose entries are read and updated for every row: counters, sums, text joined per key; rows collected or a state kept per key glued into a string                                                                                                                                                                                                                                                                                                                            | `groupBy(…).agg(…)`, `byKey`, `recordUnsafe`, array keys                              |
 | `prefer-agg`      | three or more separate passes that each compute a total over one collection: `reduce`, `filter(…).length`, `Math.max(...rows.map(…))`                                                                                                                                                                                                                                                                                                                                                             | one `agg({ … })`                                                                      |
 | `prefer-window`   | `rows[index - 1]` or `rows[index + 1]` inside a callback over the same `rows`, compared with the current row on one column while another of its columns is read: the previous or next row of the same group; inside a pass over groups, the best rows of each, a `filter` on the greatest value or the first row of a sort                                                                                                                                                                        | `window` with `partitionBy` and `lag`, `lead` or `rank`, `first(desc(…))`, `distinct` |
-| `prefer-path`     | trivial field-reading selectors inside TypesafeQL queries, aggregates, sort keys, windows and joins, such as `sum((o) => o.total)` or `.select((o) => ({ country: o.customer.country }))`                                                                                                                                                                                                                                                                                                         | column names, dotted paths (`"customer.country"`), path maps and column join keys     |
+| `prefer-path`     | trivial field-reading selectors inside TypesafeQL queries, aggregates, sort keys, windows and joins, such as `sum((o) => o.total)` or `.select((o) => ({ country: o.customer.country }))`, and redundant single-field join keys such as `{ id: "id" }`                                                                                                                                                                                                                                            | column names, dotted paths (`"customer.country"`), path maps and column join keys     |
 
 Two rules take options. `prefer-join` with `{ "semiJoins": true }` also reports a search or lookup
 that only keeps or drops rows, such as `users.filter((u) => orders.some((o) => o.userId === u.id))`;

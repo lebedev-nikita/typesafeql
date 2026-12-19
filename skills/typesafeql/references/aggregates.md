@@ -41,6 +41,10 @@ Modifiers wrap an aggregate or a whole spec:
 
 - `filter(predicate, spec)` folds only the rows the predicate accepts (SQL `FILTER (WHERE …)`);
   `count(predicate)` is the short form for counting.
+- `filterNotNull(columns, spec)` folds only the rows whose listed top-level column(s)
+  (`"col"` or `["a", "b"]`) are neither `null` nor `undefined` (`FILTER (WHERE c IS NOT NULL)`),
+  narrowing those columns' types for `spec` (distributing over unions) while keeping `0`, `""` and
+  `false`. Use it instead of a second query with `.notNull(...)` or a type guard inside `filter`.
 - `derive(spec, (result) => value)` computes from a result, such as a ratio of two counts. Reach
   for a built-in first: `concat` joins texts, where `derive(array(…), (xs) => xs.join(…))` reads
   worse.
@@ -90,10 +94,13 @@ named like a key column replaces it.
 
 `byKey` and `recordUnsafe` replace nested `Map`s of counters. `recordUnsafe` fills every key of a known list,
 empty ones included, and throws on a key outside it; `byKey` has only the keys that occur. Inside a
-spec the row type flows from the query, so annotate the row only in a spec defined on its own:
+spec the row type flows from the query, and reusable aggregates passed into `byKey`, `recordUnsafe`
+or `filter` are checked against that row type without hiding its other columns. Standalone
+`recordUnsafe(KEYS, "col", count())` (or any spec that needs no row columns) requires that path on
+the row and composes directly:
 
 ```ts
-import { byKey, count, from, recordUnsafe } from "typesafeql";
+import { byKey, count, filterNotNull, from, recordUnsafe, sum } from "typesafeql";
 
 const STATUSES = ["open", "closed"] as const;
 const PRIORITIES = ["high", "low"] as const;
@@ -101,24 +108,30 @@ const PRIORITIES = ["high", "low"] as const;
 type Ticket = {
   team: string;
   status: (typeof STATUSES)[number];
-  priority: (typeof PRIORITIES)[number];
+  priority: (typeof PRIORITIES)[number] | null;
+  hours: number;
 };
 const tickets: Ticket[] = [
-  { team: "web", status: "open", priority: "high" },
-  { team: "web", status: "closed", priority: "low" },
-  { team: "api", status: "closed", priority: "high" },
+  { team: "web", status: "open", priority: "high", hours: 6 },
+  { team: "web", status: "closed", priority: null, hours: 2 },
+  { team: "api", status: "closed", priority: "high", hours: 8 },
 ];
 
-const byStatus = recordUnsafe(STATUSES, (t: Ticket) => t.status, count());
+const byStatus = recordUnsafe(STATUSES, "status", count());
 
 const report = from(tickets).agg({
   total: byStatus,
   byTeam: byKey("team", byStatus),
-  byTeamAndPriority: byKey("team", recordUnsafe(PRIORITIES, "priority", count())),
+  hoursByPriority: filterNotNull("priority", recordUnsafe(PRIORITIES, "priority", sum("hours"))),
+  byTeamAndPriority: byKey(
+    "team",
+    filterNotNull("priority", recordUnsafe(PRIORITIES, "priority", count())),
+  ),
 });
 // total: { open: 1, closed: 2 }
 // byTeam: Map { "web" => { open: 1, closed: 1 }, "api" => { open: 0, closed: 1 } }
-// byTeamAndPriority: Map { "web" => { high: 1, low: 1 }, "api" => { high: 1, low: 0 } }
+// hoursByPriority: { high: 14, low: 0 }
+// byTeamAndPriority: Map { "web" => { high: 1, low: 0 }, "api" => { high: 1, low: 0 } }
 ```
 
 `byKey` gives a `Map`; convert with `Object.fromEntries(report.byTeam)` where a plain object is
