@@ -1,12 +1,12 @@
 # domain_map.yaml
 # Library: typesafeql
-# Version: 0.5.0
+# Version: 0.5.1
 # Date: 2026-12-19
 # Status: draft (first batch; one skill)
 
 library:
   name: typesafeql
-  version: 0.5.0
+  version: 0.5.1
   description: SQL-inspired, type-safe transformations of in-memory arrays, iterables and objects
   primary_framework: framework-agnostic
 
@@ -40,8 +40,8 @@ skills:
       - rowNumber, rank, denseRank, lag, lead, windowFunction, Over.frame
       - compile-time errors encoded by OneAlias, NewAlias, OtherKey, BothRows, DistinctAliases,
         SomeColumns
-      - typesafeql/oxlint plugin with the rules prefer-join, prefer-group-by, prefer-agg and
-        prefer-window, and its recommended configuration
+      - typesafeql/oxlint plugin with the rules prefer-join, prefer-group-by, prefer-agg,
+        prefer-window and prefer-path, and its recommended configuration
     tasks:
       - Decide whether an in-memory data transformation should use TypesafeQL or plain JavaScript
       - Match rows of two or more collections by column names, dotted paths, key selectors or a
@@ -82,8 +82,9 @@ skills:
           group with whereMax, top-N with rank
       - topic: lint
         reason: >-
-          four rules and their messages mapped to operators, when to silence a report, and how to
-          enable the plugin; needed only when a diagnostic or a codebase-wide search is the task
+          five rules and their messages mapped to operators and path shorthand, when to silence a
+          report, and how to enable the plugin; needed only when a diagnostic or a codebase-wide
+          search is the task
     failure_modes:
       - mistake: Using TypesafeQL for a non-relational transformation
         mechanism: >-

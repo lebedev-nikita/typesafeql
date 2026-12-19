@@ -3,13 +3,13 @@
   "baseline": "3b6560726c58f64d0bc82acf0672cd03ba2bf0dd",
   "items": {
     "skill:skills/typesafeql/SKILL.md": {
-      "fingerprint": "3e28747cdb87f536c632022f2e7c55ce209dee6c7a86d2f1a6f9c403b40d87de",
+      "fingerprint": "5aa3d2334e2cd83dae4aab6ecb54848516eb61391b03114916012fe611da73d2",
       "snapshot": {
-        "skills/typesafeql/SKILL.md": "bcefa30c8abc9362ffe43d75142b32541dbeba04e736dcac4824e64dca755097",
+        "skills/typesafeql/SKILL.md": "ae081da97914beeca646dba8907b8ef7c4d946e8c5ff4dd0a2d1c6f66a3caa14",
         "skills/typesafeql/references/aggregates.md": "efd5ec078fac7d320bdc96695e28202490debe0b11f44131c524f8569cbdb305",
         "skills/typesafeql/references/diffs.md": "1587cd2bf96950fd1ba2beb06d388b5c45c453e7171353e81bf04746c6c7574c",
         "skills/typesafeql/references/joins.md": "5f7783f7557d2be20ce88fe665f91a830ae61c40ee6dd8e17c8d6cab50e1dd72",
-        "skills/typesafeql/references/lint.md": "9d1654f30da142c800cfad604e68722b23386721f6ef6d1de3cc395ede0544e6",
+        "skills/typesafeql/references/lint.md": "260ed8e425a510503b0596c71dd892b00011cabc1686527c4bead1e83b1fcb2e",
         "skills/typesafeql/references/windows.md": "44fbe97c1d718d70951df6595b985ae3aec00061f53c82285fcd7587b39eea0a",
         "src/aggregate.ts": "e846a7c1f6e1533cc55af3c4b45b3fbec5156ab180d4f9c23e7863cf9b80b59b",
         "src/alias.ts": "dd2402ab9c445f3f39dab94abcfd778a6b541edb12c2800bf6d389ee6833b8ff",
@@ -19,10 +19,11 @@
         "src/keys.ts": "564b56a713dc68d386d61d76806a2beff94e53ae923fe11dd8a690bb6433c3c9",
         "src/order.ts": "1935fd1f5676fe6cfa68a2c2fbd23b1bbb323089a2d313b2022633737bd04aec",
         "src/oxlint/ast.ts": "64c097dc01906b0fdb1c6354b91ce03127182009e901074939c52749940aa45e",
-        "src/oxlint/index.ts": "e6439aef4fbf21183d115d56f318004f68bdd43d0efd1dab790b9869ad60d627",
+        "src/oxlint/index.ts": "bfcd97a09934c0ea45ec27bb940d753ee4ddc01c0ef909e20880d06c8f0e8859",
         "src/oxlint/prefer-agg.ts": "3751ef26356c9af16aad932a85669cf88fae929cba4954d7bbbb14e064df7e9a",
         "src/oxlint/prefer-group-by.ts": "25c0a7b96e914a4f88732564780e82e8925d1866ad2a4c417bac71ffb477f427",
         "src/oxlint/prefer-join.ts": "1cb45b85b9a1e18352a1a926948bde1ad184bbdb6771d2c7f8d6224b1c56f322",
+        "src/oxlint/prefer-path.ts": "cf652fd2301dc22a049b0315b4d2e793ae118c5b851d9812ec316dcb5c44b090",
         "src/oxlint/prefer-window.ts": "6571c70bf0fa2485d1dea0013c04b586bc6c031a32c27c44c1bea498205e4590",
         "src/path.ts": "a73878ffee2652821f28df8102afc22975017463eed535cc89756c5aa4568612",
         "src/query.ts": "0537f7269c4ab831719137fd57c818c1c41ce1526ac4e302e06096c7d96e9155",
@@ -32,24 +33,22 @@
         "test/examples.test.ts": "14ff96267a230aeecca4f68000956eebe129a933b51640983bbf559e8fdd500a",
         "test/examples.types.ts": "4e165ce00d4fe3c6f11981ffb44e90de1214c34d1f680b4cd95d8db975310383"
       },
-      "head": "971ebc3e70e28b04b49ecc87f376c0dbe61faada",
+      "head": "85e818e32a3be68fe60cf7e7f134e444d76becca",
       "outcome": "updated",
-      "reason": "Batch 15 and release 0.5.0: added column names and null-safe dotted paths (src/path.ts) across Query, aggregates, ordering, windows and joins; stamped 0.5.0 in package.json, SKILL.md and planning records; verified with just ci (343 tests, vp check, fallow, intent maintainer check/stale, publint, attw).",
-      "evidence": [
-        "Changed: skills/typesafeql/SKILL.md at 971ebc3e70e28b04b49ecc87f376c0dbe61faada"
-      ]
+      "reason": "Batch 16 and release 0.5.1: added typesafeql/prefer-path oxlint rule (included in recommended) to report trivial field-reading selectors across queries, aggregates, sort keys, windows and joins; updated README.md, references/lint.md, domain_map.yaml and skill_spec.md; stamped 0.5.1; verified with 15 new rule tests, real-code run over examples/src/README, and full just ci.",
+      "evidence": ["Changed: src/oxlint/prefer-path.ts at 85e818e32a3be68fe60cf7e7f134e444d76becca"]
     },
     "planning:skills/_artifacts": {
-      "fingerprint": "cbad8b845e573f8e395611a6595e448ff8ba7988edefe31f73898eac23138546",
+      "fingerprint": "4997c53ebb715e26af666723bc7476424670ff5f5b46123b389d15473e4286aa",
       "snapshot": {
-        "skills/_artifacts/domain_map.yaml": "eac98ee9f9bf4d40226da2bf53dee664861acbdf8de3fa8c92f0d125e38b0bee",
-        "skills/_artifacts/skill_spec.md": "200973c76484eada0dadb01a0e9b73200a93be4b886824aadab4f2ff2d2401e7",
-        "skills/_artifacts/skill_tree.yaml": "0f7382f44d202763781851b449f5561afa41f4ca371cd8ec6eefdc34a1aa4215",
-        "skills/typesafeql/SKILL.md": "bcefa30c8abc9362ffe43d75142b32541dbeba04e736dcac4824e64dca755097",
+        "skills/_artifacts/domain_map.yaml": "a62d860be3b70863ce6fb21a68611e7bedeab1f66691ed7523a8e40d08f2ff8b",
+        "skills/_artifacts/skill_spec.md": "3285a4a94a291baa2aed59c97984f1bc68046ddf06c5ac0a1c85b02cce04415d",
+        "skills/_artifacts/skill_tree.yaml": "ec777d0cdc6f6446957e95285a3c191f903e47c2ed70c5e5b88820dfe83f13e1",
+        "skills/typesafeql/SKILL.md": "ae081da97914beeca646dba8907b8ef7c4d946e8c5ff4dd0a2d1c6f66a3caa14",
         "skills/typesafeql/references/aggregates.md": "efd5ec078fac7d320bdc96695e28202490debe0b11f44131c524f8569cbdb305",
         "skills/typesafeql/references/diffs.md": "1587cd2bf96950fd1ba2beb06d388b5c45c453e7171353e81bf04746c6c7574c",
         "skills/typesafeql/references/joins.md": "5f7783f7557d2be20ce88fe665f91a830ae61c40ee6dd8e17c8d6cab50e1dd72",
-        "skills/typesafeql/references/lint.md": "9d1654f30da142c800cfad604e68722b23386721f6ef6d1de3cc395ede0544e6",
+        "skills/typesafeql/references/lint.md": "260ed8e425a510503b0596c71dd892b00011cabc1686527c4bead1e83b1fcb2e",
         "skills/typesafeql/references/windows.md": "44fbe97c1d718d70951df6595b985ae3aec00061f53c82285fcd7587b39eea0a",
         "src/aggregate.ts": "e846a7c1f6e1533cc55af3c4b45b3fbec5156ab180d4f9c23e7863cf9b80b59b",
         "src/alias.ts": "dd2402ab9c445f3f39dab94abcfd778a6b541edb12c2800bf6d389ee6833b8ff",
@@ -59,10 +58,11 @@
         "src/keys.ts": "564b56a713dc68d386d61d76806a2beff94e53ae923fe11dd8a690bb6433c3c9",
         "src/order.ts": "1935fd1f5676fe6cfa68a2c2fbd23b1bbb323089a2d313b2022633737bd04aec",
         "src/oxlint/ast.ts": "64c097dc01906b0fdb1c6354b91ce03127182009e901074939c52749940aa45e",
-        "src/oxlint/index.ts": "e6439aef4fbf21183d115d56f318004f68bdd43d0efd1dab790b9869ad60d627",
+        "src/oxlint/index.ts": "bfcd97a09934c0ea45ec27bb940d753ee4ddc01c0ef909e20880d06c8f0e8859",
         "src/oxlint/prefer-agg.ts": "3751ef26356c9af16aad932a85669cf88fae929cba4954d7bbbb14e064df7e9a",
         "src/oxlint/prefer-group-by.ts": "25c0a7b96e914a4f88732564780e82e8925d1866ad2a4c417bac71ffb477f427",
         "src/oxlint/prefer-join.ts": "1cb45b85b9a1e18352a1a926948bde1ad184bbdb6771d2c7f8d6224b1c56f322",
+        "src/oxlint/prefer-path.ts": "cf652fd2301dc22a049b0315b4d2e793ae118c5b851d9812ec316dcb5c44b090",
         "src/oxlint/prefer-window.ts": "6571c70bf0fa2485d1dea0013c04b586bc6c031a32c27c44c1bea498205e4590",
         "src/path.ts": "a73878ffee2652821f28df8102afc22975017463eed535cc89756c5aa4568612",
         "src/query.ts": "0537f7269c4ab831719137fd57c818c1c41ce1526ac4e302e06096c7d96e9155",
@@ -72,12 +72,10 @@
         "test/examples.test.ts": "14ff96267a230aeecca4f68000956eebe129a933b51640983bbf559e8fdd500a",
         "test/examples.types.ts": "4e165ce00d4fe3c6f11981ffb44e90de1214c34d1f680b4cd95d8db975310383"
       },
-      "head": "971ebc3e70e28b04b49ecc87f376c0dbe61faada",
+      "head": "85e818e32a3be68fe60cf7e7f134e444d76becca",
       "outcome": "updated",
-      "reason": "Batch 15 and release 0.5.0: added column names and null-safe dotted paths (src/path.ts) across Query, aggregates, ordering, windows and joins; stamped 0.5.0 in package.json, SKILL.md and planning records; verified with just ci (343 tests, vp check, fallow, intent maintainer check/stale, publint, attw).",
-      "evidence": [
-        "Changed: skills/_artifacts/domain_map.yaml, skills/_artifacts/skill_spec.md, skills/_artifacts/skill_tree.yaml, skills/typesafeql/SKILL.md at 971ebc3e70e28b04b49ecc87f376c0dbe61faada"
-      ]
+      "reason": "Batch 16 and release 0.5.1: added typesafeql/prefer-path oxlint rule (included in recommended) to report trivial field-reading selectors across queries, aggregates, sort keys, windows and joins; updated README.md, references/lint.md, domain_map.yaml and skill_spec.md; stamped 0.5.1; verified with 15 new rule tests, real-code run over examples/src/README, and full just ci.",
+      "evidence": ["Changed: src/oxlint/prefer-path.ts at 85e818e32a3be68fe60cf7e7f134e444d76becca"]
     }
   }
 }

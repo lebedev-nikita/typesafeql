@@ -509,3 +509,29 @@ install` gates edits on the skill catalog.
   `intent maintainer validate` (type-checking every skill code fence), and `just ci`. Fresh
   consumer agent execution was not re-run in this batch (description unchanged).
 - **Remaining work:** none recorded.
+
+### Batch 16, 2026-12-19: `typesafeql/prefer-path` lint rule, release 0.5.1
+
+- **Scope assessed:** `src/oxlint/prefer-path.ts`, `src/oxlint/index.ts`, `test/oxlint/prefer-path.test.ts`,
+  `test/package.test.ts`, `README.md`, `skills/typesafeql/references/lint.md`.
+- **Library changes that touch guidance:**
+  - New `typesafeql/prefer-path` oxlint rule (included in `recommended` at `"warn"`) that inspects
+    files importing `typesafeql` and reports trivial field-reading selectors across `select`,
+    `groupBy`, `distinct`, `whereMax`/`whereMin` (and `per`), `window` (`partitionBy`, `lag`,
+    `lead`), `asc`/`desc`, value/key aggregates (`sum`, `avg`, `min`, `max`, `lastValue`, `array`,
+    `concat`, `byKey`, `recordUnsafe`), `toMap`/`toIndex`/`toRecord`, and join key selectors /
+    `{ select }`.
+  - Stays silent on files without `typesafeql` imports, predicates (`where`, `count`, `every`,
+    `some`, `filter`), identity selectors, computed/spread expressions, explicit parameter type
+    annotations (standalone typed definitions), casts/non-null assertions, optional chaining without
+    `?? null`, nested `.length`/`.size`, paths deeper than 5 segments, `crossJoin`, `derive`, and
+    composite `toIndex` tuple keys.
+- **Decisions:**
+  - Patch release `0.5.1`; `metadata.library_version` and planning records stamped `0.5.1`.
+  - Report-only (no autofix) because oxlint JS plugins lack type information; the diagnostic gives
+    the exact replacement string for the author or agent to apply and type-check.
+- **Checks:** 15 new rule tests in `test/oxlint/prefer-path.test.ts`; built plugin run over
+  `test/examples.test.ts`, `test/examples.types.ts` (64/64 valid reports, 0 false positives),
+  `src/` (0 reports), and `README.md` (caught 7 remaining arrow selectors which were updated);
+  `test/package.test.ts` updated for `prefer-path`; full `just ci`.
+- **Remaining work:** none recorded.
