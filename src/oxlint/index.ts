@@ -1,9 +1,10 @@
 import { preferAgg } from "./prefer-agg.ts";
 import { preferGroupBy } from "./prefer-group-by.ts";
 import { preferJoin } from "./prefer-join.ts";
+import { preferPath } from "./prefer-path.ts";
 import { preferWindow } from "./prefer-window.ts";
 
-type RuleName = "prefer-agg" | "prefer-group-by" | "prefer-join" | "prefer-window";
+type RuleName = "prefer-agg" | "prefer-group-by" | "prefer-join" | "prefer-path" | "prefer-window";
 
 /**
  * The shape oxlint and ESLint expect of a plugin, spelled out so that the declarations of this
@@ -25,6 +26,7 @@ const plugin: LintPlugin = {
     "prefer-agg": preferAgg,
     "prefer-group-by": preferGroupBy,
     "prefer-join": preferJoin,
+    "prefer-path": preferPath,
     "prefer-window": preferWindow,
   },
 };
@@ -41,6 +43,7 @@ export const recommended = {
     "typesafeql/prefer-agg": "warn",
     "typesafeql/prefer-group-by": "warn",
     "typesafeql/prefer-join": "warn",
+    "typesafeql/prefer-path": "warn",
     "typesafeql/prefer-window": "warn",
   },
 } satisfies {
