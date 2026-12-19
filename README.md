@@ -152,7 +152,7 @@ const stock = new Map([
 console.log(
   from(entries(stock))
     .where((e) => e.value > 0)
-    .select((e) => e.key)
+    .select("key")
     .toArray(),
 ); // ["apple"]
 
@@ -221,10 +221,10 @@ them. A second call breaks the ties of the first:
 import { from } from "typesafeql";
 
 const best = from(orders).whereMax("total", { per: "month" });
-console.log(best.select((o) => o.id).toArray()); // [101, 104, 106]
+console.log(best.select("id").toArray()); // [101, 104, 106]
 
 const earliest = best.whereMin("id", { per: "month" });
-console.log(earliest.select((o) => o.id).toArray()); // [101, 104]
+console.log(earliest.select("id").toArray()); // [101, 104]
 ```
 
 ### Joins
@@ -301,7 +301,7 @@ console.log(tiered);
 // ["101: large", "102: standard", "103: none", "104: standard", "105: standard", "106: standard"]
 
 const silent = from(customers).antiJoin(orders, { id: "customerId" });
-console.log(silent.select((c) => c.name).toArray()); // ["Edsger"]
+console.log(silent.select("name").toArray()); // ["Edsger"]
 
 const buyers = from(orders)
   .joinOneUnsafe({ customer: customers }, { customerId: "id" }, { select: "name" })
@@ -545,7 +545,7 @@ import { asc, from, sum } from "typesafeql";
 
 const february = from(orders)
   .where((o) => o.month === "2026-02")
-  .window({ orderBy: asc("total") }, { running: sum((o) => o.total) })
+  .window({ orderBy: asc("total") }, { running: sum("total") })
   .select((o) => [o.id, o.total, o.running])
   .toArray();
 
@@ -578,10 +578,10 @@ const people = [
 ];
 
 const byAge = from(people).orderBy(desc("age"));
-console.log(byAge.select((p) => p.name).toArray()); // ["al", "Bea", "bob"]
+console.log(byAge.select("name").toArray()); // ["al", "Bea", "bob"]
 
 const byName = from(people).orderBy(asc((p) => p.name.toLowerCase()));
-console.log(byName.select((p) => p.name).toArray()); // ["al", "Bea", "bob"]
+console.log(byName.select("name").toArray()); // ["al", "Bea", "bob"]
 ```
 
 ### Results
@@ -631,7 +631,8 @@ code TypesafeQL should replace. Enable it in `.oxlintrc.json`:
     "typesafeql/prefer-join": "warn",
     "typesafeql/prefer-group-by": "warn",
     "typesafeql/prefer-agg": "warn",
-    "typesafeql/prefer-window": "warn"
+    "typesafeql/prefer-window": "warn",
+    "typesafeql/prefer-path": "warn"
   }
 }
 ```
@@ -646,6 +647,7 @@ too, as `plugins: { typesafeql }` with its default export.
 | `prefer-group-by` | a `Map` or an object whose entries are read and updated for every row: counters, sums, text joined per key; rows collected or a state kept per key glued into a string                                                                                                                                                                                                                                                                                                                            | `groupBy(…).agg(…)`, `byKey`, `recordUnsafe`, array keys                              |
 | `prefer-agg`      | three or more separate passes that each compute a total over one collection: `reduce`, `filter(…).length`, `Math.max(...rows.map(…))`                                                                                                                                                                                                                                                                                                                                                             | one `agg({ … })`                                                                      |
 | `prefer-window`   | `rows[index - 1]` or `rows[index + 1]` inside a callback over the same `rows`, compared with the current row on one column while another of its columns is read: the previous or next row of the same group; inside a pass over groups, the best rows of each, a `filter` on the greatest value or the first row of a sort                                                                                                                                                                        | `window` with `partitionBy` and `lag`, `lead` or `rank`, `first(desc(…))`, `distinct` |
+| `prefer-path`     | trivial field-reading selectors inside TypesafeQL queries, aggregates, sort keys, windows and joins, such as `sum((o) => o.total)` or `.select((o) => ({ country: o.customer.country }))`                                                                                                                                                                                                                                                                                                         | column names, dotted paths (`"customer.country"`), path maps and column join keys     |
 
 Two rules take options. `prefer-join` with `{ "semiJoins": true }` also reports a search or lookup
 that only keeps or drops rows, such as `users.filter((u) => orders.some((o) => o.userId === u.id))`;

@@ -158,20 +158,42 @@ describe("the built lint plugin", () => {
         import { count, from, sum } from "typesafeql";
         export const perCountry = (customers: { id: number; country: string }[], orders: { customerId: number; total: number }[]) =>
           from(orders)
-            .join({ customer: customers }, (order) => order.customerId, (customer) => customer.id)
-            .groupBy((row) => ({ country: row.customer.country }))
-            .agg({ orders: count(), revenue: sum((row) => row.total) })
+            .join({ customer: customers }, { customerId: "id" })
+            .groupBy({ country: "customer.country" })
+            .agg({ orders: count(), revenue: sum("total") })
             .toArray();
       `,
       {
         "typesafeql/prefer-agg": "error",
         "typesafeql/prefer-group-by": "error",
         "typesafeql/prefer-join": "error",
+        "typesafeql/prefer-path": "error",
         "typesafeql/prefer-window": "error",
       },
     );
 
     expect(found).toEqual([]);
+  });
+
+  test("reports trivial field-reading selectors in typesafeql queries", () => {
+    const found = lint(
+      `
+        import { count, from, sum } from "typesafeql";
+        export const perCountry = (customers: { id: number; country: string }[], orders: { customerId: number; total: number }[]) =>
+          from(orders)
+            .join({ customer: customers }, (order) => order.customerId, (customer) => customer.id)
+            .groupBy((row) => ({ country: row.customer.country }))
+            .agg({ orders: count(), revenue: sum((row) => row.total) })
+            .toArray();
+      `,
+      { "typesafeql/prefer-path": "error" },
+    );
+
+    expect(found).toEqual([
+      "typesafeql(prefer-path)",
+      "typesafeql(prefer-path)",
+      "typesafeql(prefer-path)",
+    ]);
   });
 
   test("declares its types without depending on oxlint", () => {
