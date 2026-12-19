@@ -473,3 +473,39 @@ install` gates edits on the skill catalog.
 - **Checks:** 327 tests, the existing ones rewritten with `asc` and one new test of the rejection
   in each place; `vp check`, README samples, fallow, `intent maintainer validate`.
 - **Remaining work:** none recorded.
+
+### Batch 15, 2026-12-19: column names and null-safe dotted paths across selectors, release 0.5.0
+
+- **Scope assessed:** extending string selectors (`src/path.ts`) from top-level column names to
+  column names and dot-separated paths (up to 4 levels deep, plain objects only) across queries,
+  aggregates, sorting, windows and joins.
+- **Library changes that touch guidance:**
+  - `Path<T>`, `PathValue<T, P>`, `PathTo<T, Bound>`, `PathMap<T>`, `Projected<T, M>` added in
+    `src/path.ts` and exported as types from `src/index.ts`. Literal keys of `Row` win over path
+    splitting; traversing through a `null` or `undefined` intermediate yields `null` (typed
+    `T | null`), following the library's absence rule.
+  - `Query.select` accepts a single path (`select("customer.country")`) or a path map
+    (`select({ country: "customer.country", month: "month" })`). `Query.groupBy` accepts a path map
+    (`groupBy({ country: "customer.country", month: "month" })`).
+  - `distinct`, `whereMax`, `whereMin` (and `per`), `toMap`, `toIndex`, `toRecord`, `asc`, `desc`,
+    `Over.partitionBy` (`path | path[] | fn`), `lag`, `lead`, value/key aggregates (`sum`, `avg`,
+    `min`, `max`, `lastValue`, `array`, `concat`, `byKey`, `recordUnsafe`), join `KeyColumns` and
+    `JoinOptions.select` all accept column names and dotted paths.
+  - Predicates (`where`, `count`, `every`, `some`, `filter`) stay functions only (no truthy path
+    shorthand); `notNull` stays top-level columns only; `crossJoin` keeps strings as iterables.
+- **Decisions:**
+  - Chosen over embedding a full string expression DSL (such as `typelambda`): covers the common
+    field/nested-field selectors without runtime dependencies, ES2023 built-ins or a second
+    expression language, while `typelambda`'s `l(...)` already composes externally.
+  - Nullable intermediate traversal returns `null` (not `undefined`) to match `typesafeql`'s
+    absence semantics.
+  - `groupBy` uses an explicit path map `{ alias: "a.b" }` for nested keys rather than bare dotted
+    strings so output column names never collide or include dots.
+  - `Query` preserves strict covariance by typing path-bearing overloads with `this: Query<T>` and
+    keeping raw non-conditional parameter types on implementation signatures.
+  - Minor release `0.5.0`; `metadata.library_version` and planning records stamped `0.5.0`.
+- **Checks:** 343 unit and type-level tests (19 files, including `test/readme.test.ts` and
+  `test/package.test.ts` verifying zero `any` in `dist/index.d.ts`), `vp check`, `fallow`,
+  `intent maintainer validate` (type-checking every skill code fence), and `just ci`. Fresh
+  consumer agent execution was not re-run in this batch (description unchanged).
+- **Remaining work:** none recorded.
