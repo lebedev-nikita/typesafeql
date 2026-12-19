@@ -1,4 +1,5 @@
 import type { column } from "./brand.ts";
+import type { Path, PathValue } from "./path.ts";
 
 /** Flattens an intersection into one object type, so hovers show plain columns. */
 export type Simplify<T> = { [K in keyof T]: T[K] } & {};
@@ -64,18 +65,22 @@ export type OtherKey<U, K, R> = ((other: U) => R) &
     ? unknown
     : CompileError<"the join keys of the two sides have different types">);
 
-/** The columns of `R` whose values can match a value of type `V`. */
+/** The columns or dotted paths of `R` whose values can match a value of type `V`. */
 type MatchingColumn<V, R> = {
-  [C in keyof R]-?: Comparable<V, R[C]> extends true ? C : never;
-}[keyof R];
+  [C in Path<R>]: Comparable<V, PathValue<R, C>> extends true ? C : never;
+}[Path<R>];
 
 /**
- * Join keys given by column names: a column both rows have, or pairs `{ left: right }` of a column
- * of `L` and one of `R`, the two of each pair of comparable types.
+ * Join keys given by column names or dotted paths: a path both rows have, or pairs
+ * `{ left: right }` of a path of `L` and one of `R`, the two of each pair of comparable types.
  */
 export type KeyColumns<L, R> =
-  | { [C in keyof L & keyof R]: Comparable<L[C], R[C]> extends true ? C : never }[keyof L & keyof R]
-  | { readonly [C in keyof L]?: MatchingColumn<L[C], R> };
+  | {
+      [C in Path<L> & Path<R>]: Comparable<PathValue<L, C>, PathValue<R, C>> extends true
+        ? C
+        : never;
+    }[Path<L> & Path<R>]
+  | { readonly [C in Path<L>]?: MatchingColumn<PathValue<L, C>, R> };
 
 /**
  * The aliases of `S` that are known columns of `Row`. An index signature on either side, as while

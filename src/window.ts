@@ -3,6 +3,7 @@ import { withColumns } from "./alias.ts";
 import type { column } from "./brand.ts";
 import { KeyMap } from "./keys.ts";
 import { comparator, type OrderKey } from "./order.ts";
+import { reader, type Path, type PathValue } from "./path.ts";
 
 /** One partition of a window, as a window function sees it. */
 export type WindowPartition<Row> = {
@@ -80,32 +81,57 @@ export function denseRank(): WindowFunction<unknown, number> {
 
 /**
  * A value of the row `offset` rows earlier in the partition (SQL `LAG`), `null` when there is
- * none. The offset is an integer, 1 by default; a negative one looks ahead.
+ * none. The value may be a selector function, column name or dotted path. The offset is an integer,
+ * 1 by default; a negative one looks ahead.
  */
-export function lag<Row, V>(value: (row: Row) => V, offset = 1): WindowFunction<Row, V | null> {
+export function lag<Row, V>(value: (row: Row) => V, offset?: number): WindowFunction<Row, V | null>;
+export function lag<Row, const P extends Path<NoInfer<Row>>>(
+  path: P,
+  offset?: number,
+): WindowFunction<Row, PathValue<NoInfer<Row>, P> | null>;
+export function lag<Row, V>(
+  value: PropertyKey | ((row: Row) => V),
+  offset = 1,
+): WindowFunction<Row, V | null> {
   if (!Number.isInteger(offset)) throw new RangeError(`lag needs an integer offset, got ${offset}`);
+  const read = reader<Row>(value) as (row: Row) => V;
   return windowFunction(({ rows }) =>
     rows.map((_, i) => {
       const at = i - offset;
-      return at >= 0 && at < rows.length ? value(rows[at]!) : null;
+      return at >= 0 && at < rows.length ? read(rows[at]!) : null;
     }),
   );
 }
 
 /**
  * A value of the row `offset` rows later in the partition (SQL `LEAD`), `null` when there is
- * none. The offset is an integer, 1 by default; a negative one looks back.
+ * none. The value may be a selector function, column name or dotted path. The offset is an integer,
+ * 1 by default; a negative one looks back.
  */
-export function lead<Row, V>(value: (row: Row) => V, offset = 1): WindowFunction<Row, V | null> {
+export function lead<Row, V>(
+  value: (row: Row) => V,
+  offset?: number,
+): WindowFunction<Row, V | null>;
+export function lead<Row, const P extends Path<NoInfer<Row>>>(
+  path: P,
+  offset?: number,
+): WindowFunction<Row, PathValue<NoInfer<Row>, P> | null>;
+export function lead<Row, V>(
+  value: PropertyKey | ((row: Row) => V),
+  offset = 1,
+): WindowFunction<Row, V | null> {
   if (!Number.isInteger(offset))
     throw new RangeError(`lead needs an integer offset, got ${offset}`);
-  return lag(value, -offset);
+  return lag(reader<Row>(value) as (row: Row) => V, -offset);
 }
 
 /** Which rows make one window and how they are ordered in it; see `Query.window`. */
 export type Over<Row> = {
-  /** Rows with equal keys, compared structurally like join keys, form a partition. Absent: one. */
-  readonly partitionBy?: (row: Row) => unknown;
+  /**
+   * Rows with equal keys, compared structurally like join keys, form a partition: a column or
+   * dotted path, several paths, or a function of the row. Absent: one partition.
+   */
+  readonly partitionBy?: Path<Row> | readonly Path<Row>[] | ((row: Row) => unknown);
   /** The order of rows in a partition, as in `orderBy`; ties keep input order. */
   readonly orderBy?: OrderKey<Row> | readonly OrderKey<Row>[];
   /**
@@ -123,6 +149,13 @@ export type Over<Row> = {
   readonly frame?: Frame;
 };
 
+/** Runtime shape of `Over` without conditional path types, keeping `Query` covariant. */
+export type RawOver<Row> = {
+  readonly partitionBy?: PropertyKey | readonly PropertyKey[] | ((row: Row) => unknown);
+  readonly orderBy?: OrderKey<Row> | readonly OrderKey<Row>[];
+  readonly frame?: Frame;
+};
+
 /** The columns a window adds: window functions, aggregates or specs. */
 export type WindowColumns<Row, Out> = {
   readonly [P in keyof Out]: WindowFunction<Row, Out[P]> | Spec<Row, Out[P]>;
@@ -131,7 +164,7 @@ export type WindowColumns<Row, Out> = {
 /** Computes the columns of a window for every row and adds them, keeping the rows in place. */
 export function* windowed<Row>(
   source: Iterable<Row>,
-  over: Over<Row>,
+  over: RawOver<Row>,
   columns: WindowColumns<Row, object>,
 ): Generator<object> {
   const rows = [...source];
@@ -218,11 +251,22 @@ function folded<Row>(
   });
 }
 
+/** Resolves `partitionBy` into a key selector, or `undefined` when all rows share one partition. */
+function partitionKey<Row>(by: RawOver<Row>["partitionBy"]): ((row: Row) => unknown) | undefined {
+  if (by === undefined) return undefined;
+  if (typeof by === "function") return by;
+  if (typeof by === "object") {
+    if (by.length === 0) return undefined;
+    if (by.length === 1) return reader<Row>(by[0]!);
+    const reads = by.map((path) => reader<Row>(path));
+    return (row) => reads.map((read) => read(row));
+  }
+  return reader<Row>(by);
+}
+
 /** The positions of the rows of each partition, in input order. */
-function partitions<Row>(
-  rows: readonly Row[],
-  key: ((row: Row) => unknown) | undefined,
-): number[][] {
+function partitions<Row>(rows: readonly Row[], by: RawOver<Row>["partitionBy"]): number[][] {
+  const key = partitionKey(by);
   if (key === undefined) return rows.length === 0 ? [] : [rows.map((_, i) => i)];
   const index = new KeyMap<number[]>();
   const all: number[][] = [];

@@ -436,6 +436,53 @@ describe("window", () => {
     >();
   });
 
+  test("accepts column names and dotted paths in partitionBy, orderBy, lag and lead", () => {
+    const rows: {
+      id: number;
+      month: string;
+      customer: { country: string; tier: number } | null;
+    }[] = [
+      { id: 1, month: "2026-01", customer: { country: "UK", tier: 1 } },
+      { id: 2, month: "2026-01", customer: { country: "UK", tier: 3 } },
+      { id: 3, month: "2026-01", customer: null },
+      { id: 4, month: "2026-02", customer: { country: "UK", tier: 2 } },
+    ];
+
+    const out = from(rows)
+      .window(
+        { partitionBy: "customer.country", orderBy: asc("customer.tier") },
+        { prev: lag("customer.tier"), next: lead("id"), sumTier: sum("customer.tier") },
+      )
+      .select({ id: "id", prev: "prev", next: "next", sumTier: "sumTier" })
+      .toArray();
+
+    expect(out).toEqual([
+      { id: 1, prev: null, next: 4, sumTier: 1 },
+      { id: 2, prev: 2, next: null, sumTier: 6 },
+      { id: 3, prev: null, next: null, sumTier: 0 },
+      { id: 4, prev: 1, next: 2, sumTier: 3 },
+    ]);
+    expectTypeOf(out).toEqualTypeOf<
+      { id: number; prev: number | null; next: number | null; sumTier: number }[]
+    >();
+
+    const byPair = from(rows)
+      .window({ partitionBy: ["customer.country", "month"] }, { n: count() })
+      .select("n")
+      .toArray();
+    expect(byPair).toEqual([2, 2, 1, 1]);
+
+    from(rows).window(
+      // @ts-expect-error no such nested path
+      { partitionBy: "customer.missing" },
+      { n: count() },
+    );
+    // @ts-expect-error no such nested path in lag
+    from(rows).window({}, { prev: lag("customer.missing") });
+    // @ts-expect-error no such nested path in lead
+    from(rows).window({}, { next: lead("customer.missing") });
+  });
+
   test("columns and keys that do not exist are type errors", () => {
     from(pairs).window(
       // @ts-expect-error no such column

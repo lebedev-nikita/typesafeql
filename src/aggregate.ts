@@ -1,6 +1,7 @@
 import type { column } from "./brand.ts";
 import { KeyMap } from "./keys.ts";
 import { compare, comparator, type OrderKey, type Orderable } from "./order.ts";
+import { reader, type Path, type PathRow, type PathTo, type PathValue } from "./path.ts";
 
 /**
  * How to fold rows into a value, the contract of every aggregate:
@@ -98,21 +99,38 @@ export function count<Row = unknown>(predicate?: (row: Row) => unknown): Aggrega
 /** A number that may be absent; aggregates over numbers skip the absent ones. */
 type MaybeNumber = number | null | undefined;
 
+/** A string that may be absent; `concat` skips the absent ones. */
+type MaybeString = string | null | undefined;
+
 /** The sum of the values, skipping `null` and `undefined` (SQL `SUM`). 0 over no rows. */
-export function sum<Row>(value: (row: Row) => MaybeNumber): Aggregate<Row, number> {
+export function sum<Row>(value: (row: Row) => MaybeNumber): Aggregate<Row, number>;
+export function sum<Row>(path: PathTo<NoInfer<Row>, MaybeNumber>): Aggregate<Row, number>;
+export function sum<const P extends PropertyKey>(
+  path: P,
+): Aggregate<PathRow<P, MaybeNumber>, number>;
+export function sum<Row>(value: PropertyKey | ((row: Row) => MaybeNumber)): Aggregate<Row, number> {
+  const read = reader<Row>(value) as (row: Row) => MaybeNumber;
   return aggregate({
     init: () => 0,
-    step: (total: number, row: Row) => total + (value(row) ?? 0),
+    step: (total: number, row: Row) => total + (read(row) ?? 0),
     done: (total) => total,
   });
 }
 
 /** The mean of the values, skipping `null` and `undefined` (SQL `AVG`). `null` over no values. */
-export function avg<Row>(value: (row: Row) => MaybeNumber): Aggregate<Row, number | null> {
+export function avg<Row>(value: (row: Row) => MaybeNumber): Aggregate<Row, number | null>;
+export function avg<Row>(path: PathTo<NoInfer<Row>, MaybeNumber>): Aggregate<Row, number | null>;
+export function avg<const P extends PropertyKey>(
+  path: P,
+): Aggregate<PathRow<P, MaybeNumber>, number | null>;
+export function avg<Row>(
+  value: PropertyKey | ((row: Row) => MaybeNumber),
+): Aggregate<Row, number | null> {
+  const read = reader<Row>(value) as (row: Row) => MaybeNumber;
   return aggregate({
     init: () => ({ total: 0, n: 0 }),
     step: (state: { total: number; n: number }, row: Row) => {
-      const v = value(row);
+      const v = read(row);
       if (v != null) {
         state.total += v;
         state.n++;
@@ -125,13 +143,14 @@ export function avg<Row>(value: (row: Row) => MaybeNumber): Aggregate<Row, numbe
 
 /** The value that wins `better` against all others, skipping `null` and `undefined`. */
 function extreme<Row, V extends Orderable>(
-  value: (row: Row) => V,
+  value: PropertyKey | ((row: Row) => V),
   better: (order: number) => boolean,
 ): Aggregate<Row, NonNullable<V> | null> {
+  const read = reader<Row>(value) as (row: Row) => V;
   return aggregate({
     init: (): NonNullable<V> | null => null,
     step: (best, row: Row) => {
-      const v = value(row);
+      const v = read(row);
       return v != null && (best === null || better(compare(v, best))) ? v : best;
     },
     done: (best) => best,
@@ -144,6 +163,12 @@ function extreme<Row, V extends Orderable>(
  */
 export function min<Row, V extends Orderable>(
   value: (row: Row) => V,
+): Aggregate<Row, NonNullable<V> | null>;
+export function min<Row, const P extends PathTo<NoInfer<Row>, Orderable>>(
+  path: P,
+): Aggregate<Row, NonNullable<PathValue<NoInfer<Row>, P>> | null>;
+export function min<Row, V extends Orderable>(
+  value: PropertyKey | ((row: Row) => V),
 ): Aggregate<Row, NonNullable<V> | null> {
   return extreme(value, (order) => order < 0);
 }
@@ -154,6 +179,12 @@ export function min<Row, V extends Orderable>(
  */
 export function max<Row, V extends Orderable>(
   value: (row: Row) => V,
+): Aggregate<Row, NonNullable<V> | null>;
+export function max<Row, const P extends PathTo<NoInfer<Row>, Orderable>>(
+  path: P,
+): Aggregate<Row, NonNullable<PathValue<NoInfer<Row>, P>> | null>;
+export function max<Row, V extends Orderable>(
+  value: PropertyKey | ((row: Row) => V),
 ): Aggregate<Row, NonNullable<V> | null> {
   return extreme(value, (order) => order > 0);
 }
@@ -202,10 +233,17 @@ function pick<Row>(beats: (row: Row, best: Row) => boolean): Aggregate<Row, Row 
  * Over a frame open at the start, `[-Infinity, 0]`, it carries the last present value forward to
  * the rows that have none. `null` over no such value.
  */
-export function lastValue<Row, V>(value: (row: Row) => V): Aggregate<Row, NonNullable<V> | null> {
+export function lastValue<Row, V>(value: (row: Row) => V): Aggregate<Row, NonNullable<V> | null>;
+export function lastValue<Row, const P extends Path<NoInfer<Row>>>(
+  path: P,
+): Aggregate<Row, NonNullable<PathValue<NoInfer<Row>, P>> | null>;
+export function lastValue<Row, V>(
+  value: PropertyKey | ((row: Row) => V),
+): Aggregate<Row, NonNullable<V> | null> {
+  const read = reader<Row>(value) as (row: Row) => V;
   return aggregate({
     init: (): NonNullable<V> | null => null,
-    step: (seen, row: Row) => value(row) ?? seen,
+    step: (seen, row: Row) => read(row) ?? seen,
     done: (seen) => seen,
   });
 }
@@ -216,11 +254,17 @@ export function lastValue<Row, V>(value: (row: Row) => V): Aggregate<Row, NonNul
  */
 export function array<Row>(): Aggregate<Row, Row[]>;
 export function array<Row, V>(value: (row: Row) => V): Aggregate<Row, V[]>;
-export function array<Row>(value?: (row: Row) => unknown): Aggregate<Row, unknown[]> {
+export function array<Row, const P extends Path<NoInfer<Row>>>(
+  path: P,
+): Aggregate<Row, PathValue<NoInfer<Row>, P>[]>;
+export function array<Row>(
+  value?: PropertyKey | ((row: Row) => unknown),
+): Aggregate<Row, unknown[]> {
+  const read = value === undefined ? undefined : reader<Row>(value);
   return aggregate({
     init: (): unknown[] => [],
     step: (values, row: Row) => {
-      values.push(value === undefined ? row : value(row));
+      values.push(read === undefined ? row : read(row));
       return values;
     },
     // A copy, so that later steps of a growing frame do not change a result already handed out.
@@ -233,13 +277,26 @@ export function array<Row>(value?: (row: Row) => unknown): Aggregate<Row, unknow
  * `undefined` (SQL `STRING_AGG`). `""` over no values.
  */
 export function concat<Row>(
-  value: (row: Row) => string | null | undefined,
+  value: (row: Row) => MaybeString,
+  separator?: string,
+): Aggregate<Row, string>;
+export function concat<Row>(
+  path: PathTo<NoInfer<Row>, MaybeString>,
+  separator?: string,
+): Aggregate<Row, string>;
+export function concat<const P extends PropertyKey>(
+  path: P,
+  separator?: string,
+): Aggregate<PathRow<P, MaybeString>, string>;
+export function concat<Row>(
+  value: PropertyKey | ((row: Row) => MaybeString),
   separator = "",
 ): Aggregate<Row, string> {
+  const read = reader<Row>(value) as (row: Row) => MaybeString;
   return aggregate({
     init: (): string | null => null,
     step: (text, row: Row) => {
-      const v = value(row);
+      const v = read(row);
       return v == null ? text : text === null ? v : text + separator + v;
     },
     done: (text) => text ?? "",
@@ -304,12 +361,21 @@ type Group<K> = { readonly key: K; state: unknown };
 export function byKey<Row, K, Out>(
   key: (row: Row) => K,
   spec: Spec<Row, Out>,
+): Aggregate<Row, Map<K, Out>>;
+export function byKey<Row, const P extends Path<NoInfer<Row>>, Out>(
+  key: P,
+  spec: Spec<Row, Out>,
+): Aggregate<Row, Map<PathValue<NoInfer<Row>, P>, Out>>;
+export function byKey<Row, K, Out>(
+  key: PropertyKey | ((row: Row) => K),
+  spec: Spec<Row, Out>,
 ): Aggregate<Row, Map<K, Out>> {
+  const read = reader<Row>(key) as (row: Row) => K;
   const { init, step, done } = compile(spec);
   return aggregate({
     init: () => ({ index: new KeyMap<Group<K>>(), groups: [] as Group<K>[] }),
     step: (state, row: Row) => {
-      const k = key(row);
+      const k = read(row);
       let group = state.index.get(k);
       if (group === undefined) {
         group = { key: k, state: init() };
@@ -333,12 +399,23 @@ export function recordUnsafe<Row, const D extends PropertyKey, Out>(
   domain: readonly D[],
   key: (row: Row) => NoInfer<D>,
   spec: Spec<Row, Out>,
+): Aggregate<Row, Record<D, Out>>;
+export function recordUnsafe<Row, const D extends PropertyKey, Out>(
+  domain: readonly D[],
+  key: PathTo<NoInfer<Row>, NoInfer<D>>,
+  spec: Spec<Row, Out>,
+): Aggregate<Row, Record<D, Out>>;
+export function recordUnsafe<Row, const D extends PropertyKey, Out>(
+  domain: readonly D[],
+  key: PropertyKey | ((row: Row) => NoInfer<D>),
+  spec: Spec<Row, Out>,
 ): Aggregate<Row, Record<D, Out>> {
+  const read = reader<Row>(key) as (row: Row) => D;
   const { init, step, done } = compile(spec);
   return aggregate({
     init: () => new Map(domain.map((d) => [d, init()])),
     step: (cells, row: Row) => {
-      const k = key(row);
+      const k = read(row);
       if (!cells.has(k))
         throw new RangeError(
           `recordUnsafe: the key ${show(k)} is not in the domain ${domain.map(show).join(", ")}`,

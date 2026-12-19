@@ -1,5 +1,6 @@
 import { withColumn } from "./alias.ts";
 import { KeyMap } from "./keys.ts";
+import { reader, type Path, type PathValue } from "./path.ts";
 
 /**
  * How a join matches rows: two key selectors (a hash join) or one predicate of both rows (a
@@ -30,9 +31,26 @@ export type Columns = PropertyKey | object;
 export type On<L, R> = Condition<L, R> | readonly [columns: Columns];
 
 /** What `joinMany`, `joinOne` and `joinOneUnsafe` take after the condition. */
-export type JoinOptions<R, V> = {
-  /** The value of each match to put under the alias instead of the match. */
-  readonly select?: (other: R) => V;
+export type JoinOptions<R, V, P = never> =
+  | {
+      /** The value of each match to put under the alias instead of the match. */
+      readonly select?: (other: R) => V;
+    }
+  | {
+      /** The column or dotted path of each match to put under the alias instead of the match. */
+      readonly select: P & Path<R>;
+    };
+
+/** The value type produced by `JoinOptions.select`: `PathValue` for a path, otherwise `V`. */
+export type Selected<R, V, P> = [P] extends [never]
+  ? V
+  : [P] extends [Path<R>]
+    ? PathValue<R, P>
+    : V;
+
+/** Runtime options shape without conditional path types, keeping `Query` covariant. */
+type RawJoinOptions<R> = {
+  readonly select?: PropertyKey | ((other: R) => unknown);
 };
 
 /** The arguments after the sources: a condition, then options. */
@@ -40,11 +58,11 @@ export type JoinArgs<L, R> =
   | readonly [
       leftKey: (row: L) => unknown,
       rightKey: (other: R) => unknown,
-      options?: JoinOptions<R, unknown> | undefined,
+      options?: RawJoinOptions<R> | undefined,
     ]
   | readonly [
       on: ((row: L, other: R) => unknown) | Columns,
-      options?: JoinOptions<R, unknown> | undefined,
+      options?: RawJoinOptions<R> | undefined,
     ];
 
 /** The condition and the selection of join arguments: two functions first are key selectors. */
@@ -53,9 +71,15 @@ export function splitOptions<L, R>(
 ): { on: On<L, R>; select: ((other: R) => unknown) | undefined } {
   const [first, second, third] = args;
   if (typeof first === "function" && typeof second === "function")
-    return { on: [first as (row: L) => unknown, second], select: third?.select };
-  const options = second as JoinOptions<R, unknown> | undefined;
-  return { on: [first] as On<L, R>, select: options?.select };
+    return {
+      on: [first as (row: L) => unknown, second],
+      select: third?.select === undefined ? undefined : reader<R>(third.select),
+    };
+  const options = second as RawJoinOptions<R> | undefined;
+  return {
+    on: [first] as On<L, R>,
+    select: options?.select === undefined ? undefined : reader<R>(options.select),
+  };
 }
 
 /** The condition of a join, column names turned into key selectors; throws on a malformed one. */
@@ -75,17 +99,16 @@ export function conditionOf<L, R>(on: On<L, R>): Condition<L, R> {
   );
 }
 
-/** Key selectors reading the columns: the value of one column, or an array of several. */
+/** Key selectors reading the columns or paths: the value of one path, or an array of several. */
 function byColumns<L, R>(
   lefts: readonly PropertyKey[],
   rights: readonly PropertyKey[],
 ): Condition<L, R> {
-  const read =
-    (names: readonly PropertyKey[]) =>
-    (row: unknown): unknown => {
-      const columns = row as Record<PropertyKey, unknown>;
-      return names.length === 1 ? columns[names[0]!] : names.map((name) => columns[name]);
-    };
+  const read = (names: readonly PropertyKey[]): ((row: unknown) => unknown) => {
+    if (names.length === 1) return reader(names[0]!);
+    const reads = names.map((name) => reader(name));
+    return (row) => reads.map((fn) => fn(row));
+  };
   return [read(lefts), read(rights)];
 }
 

@@ -1,3 +1,5 @@
+import { reader, type PathRow, type PathTo } from "./path.ts";
+
 /** A value rows can be ordered by. */
 export type Orderable = string | number | bigint | boolean | Date | null | undefined;
 
@@ -19,38 +21,30 @@ export class Order<Row> {
   }
 }
 
-/** The columns of `Row` that hold orderable values. */
-export type OrderableKeys<Row> = {
-  [K in keyof Row]-?: Row[K] extends Orderable ? K : never;
-}[keyof Row];
-
 /** A sort key: an {@link Order} from {@link asc} or {@link desc}, which write the direction out. */
 export type OrderKey<Row> = Order<Row>;
 
 /**
- * The rows a sort on the column applies to: any with the column orderable, or without it. A row
- * type with none of the columns is still rejected, as TypeScript rejects a weak type.
+ * The rows a sort on a column or dotted path applies to: any with the path holding an orderable
+ * value (or missing/null along the way). A row type with none of the root key is still rejected, as
+ * TypeScript rejects a weak type.
  */
-export type OrderableColumn<K extends PropertyKey> = { readonly [P in K]?: Orderable };
+export type OrderableColumn<K extends PropertyKey> = PathRow<K, Orderable>;
 
-/** Sort ascending by the key, a selector or a column name; `null` and `undefined` sort last. */
+/** Sort ascending by a selector, column name or dotted path; `null` and `undefined` sort last. */
 export function asc<Row>(key: (row: Row) => Orderable): Order<Row>;
+export function asc<Row>(path: PathTo<NoInfer<Row>, Orderable>): Order<Row>;
 export function asc<const K extends PropertyKey>(column: K): Order<OrderableColumn<K>>;
 export function asc(key: PropertyKey | ((row: never) => Orderable)): Order<never> {
-  return new Order(selector(key), 1);
+  return new Order(reader(key) as (row: never) => Orderable, 1);
 }
 
-/** Sort descending by the key, a selector or a column name; `null` and `undefined` still sort last. */
+/** Sort descending by a selector, column name or dotted path; `null` and `undefined` still sort last. */
 export function desc<Row>(key: (row: Row) => Orderable): Order<Row>;
+export function desc<Row>(path: PathTo<NoInfer<Row>, Orderable>): Order<Row>;
 export function desc<const K extends PropertyKey>(column: K): Order<OrderableColumn<K>>;
 export function desc(key: PropertyKey | ((row: never) => Orderable)): Order<never> {
-  return new Order(selector(key), -1);
-}
-
-function selector(key: PropertyKey | ((row: never) => Orderable)): (row: never) => Orderable {
-  return typeof key === "function"
-    ? key
-    : (row: Record<PropertyKey, Orderable>) => row[key as keyof typeof row];
+  return new Order(reader(key) as (row: never) => Orderable, -1);
 }
 
 /** Compares rows by the keys in turn; 0 when every key is equal. */

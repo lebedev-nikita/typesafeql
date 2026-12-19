@@ -107,6 +107,27 @@ describe("groupBy", () => {
       .agg({ n: sum((sale) => sale.prise) });
   });
 
+  test("by a path map: explicit output column names for nested paths, null when an intermediate is absent", () => {
+    const orders: { month: string; customer: { country: string } | null; total: number }[] = [
+      { month: "2026-01", customer: { country: "UK" }, total: 10 },
+      { month: "2026-01", customer: { country: "UK" }, total: 20 },
+      { month: "2026-01", customer: null, total: 5 },
+    ];
+
+    const rows = from(orders)
+      .groupBy({ country: "customer.country", month: "month" })
+      .agg({ n: count() })
+      .toArray();
+
+    expect(rows).toEqual([
+      { country: "UK", month: "2026-01", n: 2 },
+      { country: null, month: "2026-01", n: 1 },
+    ]);
+    expectTypeOf(rows).toEqualTypeOf<{ country: string | null; month: string; n: number }[]>();
+    // @ts-expect-error no such nested path
+    from(orders).groupBy({ country: "customer.missing" });
+  });
+
   test("the spec is an object with a column per aggregate, not a bare aggregate", () => {
     expect(() =>
       from(sales)
