@@ -7,7 +7,7 @@ metadata:
     Decide whether TypesafeQL fits an in-memory data transformation, then write correct, idiomatic TypesafeQL on the first try: joins, grouped and nested aggregates, full-join diffs and window functions, with the rules and compile errors that differ from SQL and lodash habits.
   type: core
   library: typesafeql
-  library_version: "0.5.1"
+  library_version: "0.6.0"
 sources:
   - src/*.ts
   - src/oxlint/*.ts
@@ -64,7 +64,7 @@ Map each step of the hand-written code to its operator:
 | the best, first or latest row of each group (argmax)                         | `orderBy(desc("col")).distinct("key")`, or `first(desc("col"))` inside `agg`                                  |
 | the best rows of each group with ties: a `max`, then a `filter` on it        | `whereMax("col", { per: "key" })`, `whereMin`; chain a second call to break ties                              |
 | texts joined per key                                                         | `concat("text", separator)` inside `agg`                                                                      |
-| a type guard written to drop rows with a `null` column                       | `notNull("column")`                                                                                           |
+| a type guard written to drop rows with a `null` column                       | `notNull("column")`; `filterNotNull("column", spec)` inside `agg`                                             |
 | nested breakdowns (a Map of Records of counts)                               | `agg` with `byKey` and `recordUnsafe`                                                                         |
 | two lists compared key by key into added, removed, changed                   | `fullJoin`                                                                                                    |
 | sorting, then numbering or comparing neighbours within each group            | `window` with `rank`, `rowNumber`, `lag`, `lead`, a running `sum`                                             |
@@ -114,7 +114,7 @@ Before writing a family of operators, read its reference:
 
 - joining collections (`join`, `leftJoin`, `joinMany`, `semiJoin`, `antiJoin`, `crossJoin`): read
   [joins](references/joins.md);
-- grouping or summarising (`groupBy`, `agg`, `byKey`, `recordUnsafe`, `filter`, `derive`): read
+- grouping or summarising (`groupBy`, `agg`, `byKey`, `recordUnsafe`, `filter`, `filterNotNull`, `derive`): read
   [aggregates](references/aggregates.md);
 - comparing two versions of a collection (`fullJoin`): read [diffs](references/diffs.md);
 - ranking, top-N, running totals, previous or next rows (`window`): read
@@ -165,7 +165,8 @@ a `Map` or a plain object into `{ key, value }` rows.
   `lag`, `lead`), joins (`KeyColumns` and `{ select }`), `toMap`, `toIndex`, `toRecord`, and
   value/key aggregates (`sum`, `avg`, `min`, `max`, `lastValue`, `array`, `concat`, `byKey`,
   `recordUnsafe`). Traversing through `null` or `undefined` produces `null` (typed `T | null`).
-  Predicates (`where`, `count`, `every`, `some`, `filter`) always take functions.
+  Predicates (`where`, `count`, `every`, `some`, `filter`) always take functions; `filterNotNull`
+  takes one or more top-level column names.
 - **Column names, dotted paths and key selectors run a hash join; one predicate of both rows runs a
   nested loop**, calling it for every pair, O(n·m). Join on columns or paths, `"id"`,
   `{ customerId: "id" }` or `{ "order.customerId": "id" }`, when keys are columns or nested paths,
@@ -181,8 +182,8 @@ a `Map` or a plain object into `{ key, value }` rows.
   `joinOne` and `zip`, `first()` of an empty query, `toIndex(…).get` of a missing key, `avg`, `min`
   and `max` over no values, `lag` and `lead` at a partition edge, and a dotted path whose
   intermediate object is `null` or `undefined`. Test it with `=== null` or `??`.
-- **Aggregate modifiers wrap; they never chain**: `count(predicate)`, `filter(predicate, aggregate)`
-  and `derive(aggregate, (result) => …)`. An aggregate has no methods.
+- **Aggregate modifiers wrap; they never chain**: `count(predicate)`, `filter(predicate, aggregate)`,
+  `filterNotNull(columns, aggregate)` and `derive(aggregate, (result) => …)`. An aggregate has no methods.
 - **Window frames count rows.** With an `orderBy` a window aggregate folds the rows from the start
   of the partition to the current one; unlike SQL's default `RANGE` frame, rows tied in the
   `orderBy` are not folded together, so a running total differs between ties.

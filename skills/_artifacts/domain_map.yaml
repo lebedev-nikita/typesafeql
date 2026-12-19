@@ -1,12 +1,12 @@
 # domain_map.yaml
 # Library: typesafeql
-# Version: 0.5.1
+# Version: 0.6.0
 # Date: 2026-12-19
 # Status: draft (first batch; one skill)
 
 library:
   name: typesafeql
-  version: 0.5.1
+  version: 0.6.0
   description: SQL-inspired, type-safe transformations of in-memory arrays, iterables and objects
   primary_framework: framework-agnostic
 
@@ -36,7 +36,8 @@ skills:
         whereMax, whereMin, limit, offset, pipe
       - Query.first, firstUnsafe, toArray, toMap, toIndex, toRecord
       - count, sum, avg, min, max, first, last (also by sort keys), lastValue, array, concat,
-        every, some, filter, derive, byKey, recordUnsafe, aggregate
+        every, some, filter, filterNotNull, derive, byKey, recordUnsafe (also standalone with path),
+        aggregate
       - rowNumber, rank, denseRank, lag, lead, windowFunction, Over.frame
       - compile-time errors encoded by OneAlias, NewAlias, OtherKey, BothRows, DistinctAliases,
         SomeColumns
@@ -56,8 +57,9 @@ skills:
         (crossJoin per level), and pair the rows of one list (self crossJoin on rowNumber)
       - Carry the last present value forward and split rows into segments that each start at a
         marker row (window with lastValue, or a running count then groupBy)
-      - Group rows and compute several aggregates in one pass, including nested breakdowns
-        (groupBy().agg, byKey, recordUnsafe, filter, derive)
+      - Group rows and compute several aggregates in one pass, including nested breakdowns and
+        non-null filtered sub-aggregates (groupBy().agg, byKey, recordUnsafe, filter,
+        filterNotNull, derive)
       - Diff two collections into added, removed and changed rows (fullJoin)
       - Rank rows per group, take top-N with ties, compute running totals and previous or next
         values (window functions)
