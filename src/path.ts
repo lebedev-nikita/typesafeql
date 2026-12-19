@@ -62,6 +62,14 @@ export type PathTo<T, Bound> = {
 }[Path<T>];
 
 /**
+ * The rows a standalone required-key path applies to, such as `recordUnsafe`: every segment along
+ * the path must be present and non-nullable, because an absent key throws at runtime.
+ */
+export type RequiredPathRow<P extends PropertyKey, V> = P extends `${infer Head}.${infer Tail}`
+  ? { readonly [K in Head]: RequiredPathRow<Tail, V> }
+  : { readonly [K in P]: V };
+
+/**
  * The rows a standalone column or path selector applies to: any with the path holding `V` (or
  * missing/null along the way). A row type with none of the path's root key is still rejected as a
  * weak type.

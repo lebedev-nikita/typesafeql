@@ -535,3 +535,45 @@ install` gates edits on the skill catalog.
   `src/` (0 reports), and `README.md` (caught 7 remaining arrow selectors which were updated);
   `test/package.test.ts` updated for `prefer-path`; full `just ci`.
 - **Remaining work:** none recorded.
+
+### Batch 17, 2026-12-19: aggregate combinator inference, standalone `recordUnsafe`, `filterNotNull` and same-path join keys, release 0.6.0
+
+- **Scope assessed:** `src/aggregate.ts`, `src/path.ts`, `src/index.ts`, `src/oxlint/prefer-path.ts`,
+  `test/aggregate.test.ts`, `test/examples.types.ts`, `test/package.test.ts`,
+  `test/oxlint/prefer-path.test.ts`, `README.md`, `skills/typesafeql/SKILL.md`,
+  `skills/typesafeql/references/aggregates.md`, `skills/typesafeql/references/lint.md`.
+- **Library changes that touch guidance:**
+  - `filter`, `byKey` and `recordUnsafe` now wrap `spec` in `Spec<NoInfer<Row>, Out>` first, with a
+    fallback overload without `NoInfer` for standalone calls, so passing a reusable aggregate
+    (`counts`, `sum("total")`) inside `agg` keeps the surrounding query's full row type. `byKey`
+    keeps its path overload last so TS 7.0.2 reports clean diagnostics on path and spec mismatches.
+  - `recordUnsafe` gained a standalone path overload returning
+    `Aggregate<RequiredPathRow<P, D>, Record<D, Out>>` restricted to `Spec<unknown, Out>`, where
+    every segment of the path is required and non-nullable (`RequiredPathRow` in `src/path.ts`).
+    `count` gained a zero-argument overload returning `Aggregate<unknown, number>` while keeping
+    `count<Row = unknown>(predicate?)`, so wrong key paths report cleanly against `count()`.
+  - New `filterNotNull(columns, spec)` exported from `src/index.ts`: folds only rows where one or
+    more top-level columns are neither `null` nor `undefined`, narrowing those columns via
+    distributive `NoInfer<NotNull<Row, K>>` so unions remain intact.
+  - `typesafeql/prefer-path` reports redundant single-field join key objects `{ id: "id" }` /
+    `{ "meta.id": "meta.id" }` with message `sameJoinKey`, suggesting `"id"` / `"meta.id"`.
+- **Decisions:**
+  - `derive` was left untouched: it has no other parameter depending on `Row`, and tests confirmed
+    it already infers correctly without `NoInfer` or extra overloads.
+  - The standalone `recordUnsafe` path overload uses `Spec<unknown, Out>` rather than
+    `Aggregate<Row & RequiredPathRow<P, D>, ...>` to close a weak-type soundness hole: intersecting
+    `RequiredPathRow` with `PathRow` (e.g. `sum("missing")`) defeated TS's weak-type check.
+  - A type-guard overload on `filter` was rejected: on both TS 6.0.3 and TS 7.0.2 it broke normal
+    non-guard `filter` calls (`r` inferred as `unknown`) and failed for unannotated inline type
+    guards; `filterNotNull` solves the nullable-column case cleanly without row annotations.
+  - Reporting `.agg({ x: aggFn }).x` in `prefer-path` was skipped: it is outside the rule's
+    path-shorthand scope and risks false positives on `Grouped.agg({ first: first() }).first()`.
+  - Minor release `0.6.0` (new public export `filterNotNull`).
+- **Checks:** `vp check` (TS 7.0.2), 366 tests across 20 files (including `test/readme.test.ts` and
+  `test/package.test.ts` verifying exact exports and zero `any` in `dist/index.d.ts`), `fallow`,
+  `just build`, `just skills` (`intent maintainer check` and `intent maintainer stale --check`),
+  and `just package` (`publint` and `attw`). Built `dist/oxlint.js` run over `src/`, `test/`,
+  the consumer's `tooling/` (379 files, 0 false positives) and a smoke file verifying
+  `sameJoinKey` fires properly. Fresh consumer agent execution was not re-run (skill description
+  unchanged).
+- **Remaining work:** none recorded.

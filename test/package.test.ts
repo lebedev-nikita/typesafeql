@@ -44,6 +44,7 @@ describe("the built package", () => {
       "entries",
       "every",
       "filter",
+      "filterNotNull",
       "first",
       "from",
       "fullJoin",

@@ -20,6 +20,7 @@ export {
   derive,
   every,
   filter,
+  filterNotNull,
   first,
   last,
   lastValue,
