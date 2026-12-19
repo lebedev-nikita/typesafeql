@@ -2,6 +2,10 @@ import { rule, tester } from "./tester.ts";
 
 const path = (replacement: string) => ({ messageId: "path", data: { replacement } });
 const joinKey = (replacement: string) => ({ messageId: "joinKey", data: { replacement } });
+const sameJoinKey = (replacement: string) => ({
+  messageId: "sameJoinKey",
+  data: { replacement },
+});
 
 tester.run("prefer-path", rule("prefer-path"), {
   valid: [
@@ -125,6 +129,20 @@ tester.run("prefer-path", rule("prefer-path"), {
 
         void from;
         db.select((r) => r.id).groupBy((r) => ({ k: r.k }));
+        db.join({ c: customers }, { id: "id" });
+      `,
+    },
+    {
+      name: "distinct, composite, shorthand, computed or spread join key objects",
+      code: `
+        import { from } from "typesafeql";
+
+        from(orders).join({ c: customers }, { customerId: "id" });
+        from(orders).join({ c: customers }, { country: "country", month: "month" });
+        from(orders).join({ c: customers }, { id });
+        from(orders).join({ c: customers }, { [k]: "id" });
+        from(orders).join({ c: customers }, { ...base, id: "id" });
+        from(orders).join({ c: customers }, { id: col });
       `,
     },
   ],
@@ -236,6 +254,32 @@ tester.run("prefer-path", rule("prefer-path"), {
         path('"name"'),
         joinKey('{ "customer.id": "id" }'),
         joinKey('{ customerId: "id" }'),
+      ],
+    },
+    {
+      name: "single-field join key objects with identical left and right paths",
+      code: `
+        import { from, fullJoin } from "typesafeql";
+
+        from(orders).join({ c: customers }, { id: "id" });
+        from(orders).leftJoin({ c: customers }, { "id": "id" });
+        from(orders).joinMany({ c: customers }, { "meta.id": "meta.id" }, { select: (c) => c.name });
+        from(orders).joinOne({ c: customers }, { id: "id" });
+        from(orders).joinOneUnsafe({ c: customers }, { id: "id" });
+        from(orders).semiJoin(customers, { id: "id" });
+        from(orders).antiJoin(customers, { id: "id" });
+        fullJoin({ a }, { b }, { id: "id" });
+      `,
+      errors: [
+        sameJoinKey('"id"'),
+        sameJoinKey('"id"'),
+        sameJoinKey('"meta.id"'),
+        path('"name"'),
+        sameJoinKey('"id"'),
+        sameJoinKey('"id"'),
+        sameJoinKey('"id"'),
+        sameJoinKey('"id"'),
+        sameJoinKey('"id"'),
       ],
     },
     {

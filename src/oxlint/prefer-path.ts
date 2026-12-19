@@ -209,13 +209,23 @@ function objectKeyName(key: Node): string | null {
   return key.type === "Literal" && typeof key.value === "string" ? key.value : null;
 }
 
+function plainInitProperty(prop: ESTree.ObjectExpression["properties"][number]) {
+  return prop.type === "Property" && !prop.computed && !prop.method && prop.kind === "init"
+    ? prop
+    : null;
+}
+
+function stringLiteralValue(node: Node): string | null {
+  return node.type === "Literal" && typeof node.value === "string" ? node.value : null;
+}
+
 function objectPathEntry(
   prop: ESTree.ObjectExpression["properties"][number],
   bindings: RowBindings,
 ): [string, string] | null {
-  if (prop.type !== "Property" || prop.computed || prop.method || prop.kind !== "init") return null;
-  const key = objectKeyName(prop.key);
-  const p = key === null ? null : extractPath(prop.value, bindings);
+  const plain = plainInitProperty(prop);
+  const key = plain ? objectKeyName(plain.key) : null;
+  const p = plain && key !== null ? extractPath(plain.value, bindings) : null;
   return key !== null && p !== null ? [key, p] : null;
 }
 
@@ -232,6 +242,16 @@ function pathMapFromSelector(node: Node): readonly (readonly [string, string])[]
     entries.push(entry);
   }
   return entries;
+}
+
+/** Returns the path when `node` is a single-entry object `{ p: "p" }` joining on the same path. */
+function samePathJoinObject(node: Node): string | null {
+  const obj = stripParens(node);
+  if (obj.type !== "ObjectExpression" || obj.properties.length !== 1) return null;
+  const plain = plainInitProperty(obj.properties[0]!);
+  if (!plain) return null;
+  const key = objectKeyName(plain.key);
+  return key !== null && key === stringLiteralValue(plain.value) ? key : null;
 }
 
 function formatKey(key: string): string {
@@ -388,6 +408,7 @@ export const preferPath: Rule = {
     messages: {
       path: "This selector only reads a column or path. Pass `{{replacement}}` directly instead.",
       joinKey: "These key selectors only read columns or paths. Pass `{{replacement}}` instead.",
+      sameJoinKey: "Both sides join on the same path. Pass `{{replacement}}` directly instead.",
     },
   },
   create(context) {
@@ -430,6 +451,17 @@ export const preferPath: Rule = {
       reportPath(arg, replacement);
     };
 
+    const checkSameJoinObject = (arg: Node | undefined): void => {
+      const same = arg ? samePathJoinObject(arg) : null;
+      if (arg && same !== null) {
+        context.report({
+          node: arg,
+          messageId: "sameJoinKey",
+          data: { replacement: JSON.stringify(same) },
+        });
+      }
+    };
+
     const checkJoin = (
       args: readonly Node[],
       firstKeyIndex: number,
@@ -450,6 +482,7 @@ export const preferPath: Rule = {
         if (allowSelect) checkSinglePath(objectProperty(args[firstKeyIndex + 2], "select"));
         return;
       }
+      checkSameJoinObject(leftArg);
       if (allowSelect) checkSinglePath(objectProperty(args[firstKeyIndex + 1], "select"));
     };
 
